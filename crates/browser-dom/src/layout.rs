@@ -2,8 +2,8 @@
 
 use crate::arena::{DomArena, NodeKind};
 use crate::css::{
-    compute_style_for_node_themed, ComputedStyle, CssDisplay, CssFlexDirection, RgbaColor,
-    Stylesheet,
+    compute_style_indexed, ComputedStyle, CssDisplay, CssFlexDirection, IndexedStylesheet,
+    RgbaColor, Stylesheet,
 };
 use crate::{ComputedRect, DomNodeSummary, NodeKey};
 use serde::{Deserialize, Serialize};
@@ -75,10 +75,11 @@ pub fn compute_layout_with_theme(
 
     let start_key = arena.query_selector("body").unwrap_or(arena.root);
     let vp_w = viewport_width.max(320.0);
+    let style_index = IndexedStylesheet::build(sheets);
 
     build_taffy_subtree(
         arena,
-        sheets,
+        &style_index,
         start_key,
         0,
         vp_w,
@@ -229,7 +230,7 @@ pub fn compute_layout_with_theme(
 #[allow(clippy::too_many_arguments)]
 fn build_taffy_subtree(
     arena: &DomArena,
-    sheets: &[Stylesheet],
+    style_index: &IndexedStylesheet<'_>,
     key: NodeKey,
     depth: usize,
     viewport_width: f32,
@@ -278,7 +279,7 @@ fn build_taffy_subtree(
             Some(tid)
         }
         NodeKind::Document | NodeKind::Element(_) => {
-            let mut computed = compute_style_for_node_themed(arena, key, sheets, dark_internal);
+            let mut computed = compute_style_indexed(arena, key, style_index, dark_internal);
             if computed.display == CssDisplay::None {
                 return None;
             }
@@ -359,7 +360,7 @@ fn build_taffy_subtree(
             for &child in &node.children {
                 if let Some(cid) = build_taffy_subtree(
                     arena,
-                    sheets,
+                    style_index,
                     child,
                     depth + 1,
                     viewport_width,

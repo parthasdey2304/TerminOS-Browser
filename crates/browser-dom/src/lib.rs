@@ -77,9 +77,11 @@ pub struct DomDocument {
     pub arena: DomArena,
     pub stylesheets: Vec<Stylesheet>,
     pub stylesheet_urls: Vec<String>,
+    pub script_urls: Vec<String>,
     pub image_urls: Vec<String>,
     pub layout_boxes: Vec<LayoutBox>,
     pub inspector_summaries: Vec<DomNodeSummary>,
+    pub cached_login_forms: Vec<DetectedLoginForm>,
     pub layout_tree_bytes: usize,
     pub page_background: RgbaColor,
     pub document_height: f32,
@@ -96,9 +98,11 @@ impl DomDocument {
             arena: DomArena::default(),
             stylesheets: Vec::new(),
             stylesheet_urls: Vec::new(),
+            script_urls: Vec::new(),
             image_urls: Vec::new(),
             layout_boxes: Vec::new(),
             inspector_summaries: Vec::new(),
+            cached_login_forms: Vec::new(),
             layout_tree_bytes: 0,
             page_background: if dark {
                 RgbaColor::new(6, 9, 19, 255)
@@ -121,6 +125,7 @@ impl DomDocument {
             .map(|css| Stylesheet::parse(css))
             .collect();
         let stylesheet_urls = arena.extract_stylesheet_links();
+        let script_urls = arena.extract_script_urls();
         let image_urls = arena.extract_image_urls();
         let inline_scripts = arena.extract_script_blocks();
         let dark = url_str.starts_with("terminos://");
@@ -131,9 +136,11 @@ impl DomDocument {
             arena,
             stylesheets,
             stylesheet_urls,
+            script_urls,
             image_urls,
             layout_boxes: Vec::new(),
             inspector_summaries: Vec::new(),
+            cached_login_forms: Vec::new(),
             layout_tree_bytes: 0,
             page_background: if dark {
                 RgbaColor::new(6, 9, 19, 255)
@@ -165,6 +172,7 @@ impl DomDocument {
         self.layout_tree_bytes = res.layout_tree_bytes;
         self.page_background = res.page_background;
         self.document_height = res.document_height;
+        self.cached_login_forms = self.detect_login_forms();
     }
 
     /// Produces a clean structured snapshot of text, indexed links, inputs, and buttons

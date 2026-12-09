@@ -1,9 +1,11 @@
-//! CSS parser (`cssparser 0.38`) and selector cascade into compact computed styles.
+//! High-speed indexed CSS parser (`cssparser 0.38`), custom property (`var(--*)`) resolver,
+//! and O(1) selector cascade into compact computed styles.
 
 use crate::arena::{DomArena, NodeKind};
 use crate::NodeKey;
 use cssparser::{Parser, Token};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CssDisplay {
@@ -44,6 +46,7 @@ pub struct ComputedStyle {
     pub flex_direction: CssFlexDirection,
     pub flex_wrap: bool,
     pub center_items: bool,
+    pub space_between: bool,
     pub center_text: bool,
     pub bold: bool,
     pub width_px: Option<f32>,
@@ -68,6 +71,7 @@ impl Default for ComputedStyle {
             flex_direction: CssFlexDirection::Column,
             flex_wrap: false,
             center_items: false,
+            space_between: false,
             center_text: false,
             bold: false,
             width_px: None,
@@ -107,16 +111,97 @@ pub struct Stylesheet {
 impl Stylesheet {
     /// Parses CSS bytes/text using `cssparser` into structured selector + declaration rules.
     pub fn parse(css_text: &str) -> Self {
-        let mut rules = Vec::new();
-        // Bound oversized minified vendor CSS to keep initial parse sub-millisecond & tiny RAM
-        let bounded = if css_text.len() > 512 * 1024 {
-            &css_text[..512 * 1024]
+        let mut rules = Vec::with_capacity(256);
+        // Bound oversized minified vendor CSS to ~768 KB for fast, low-memory parsing
+        let bounded = if css_text.len() > 768 * 1024 {
+            let mut end = 768 * 1024;
+            while end > 0 && !css_text.is_char_boundary(end) {
+                end -= 1;
+            }
+            &css_text[..end]
         } else {
             css_text
         };
         let mut parser = Parser::new(bounded);
         parse_stylesheet_rules(&mut parser, &mut rules, 0);
         Self { rules }
+    }
+}
+
+/// Indexed selector buckets + resolved CSS custom properties (`--*`) for O(1) lookup per node.
+pub struct IndexedStylesheet<'a> {
+    by_id: HashMap<String, Vec<(usize, &'a CssRule)>>,
+    by_class: HashMap<String, Vec<(usize, &'a CssRule)>>,
+    by_tag: HashMap<String, Vec<(usize, &'a CssRule)>>,
+    universal: Vec<(usize, &'a CssRule)>,
+    pub css_vars: HashMap<String, String>,
+}
+
+impl<'a> IndexedStylesheet<'a> {
+    pub fn build(sheets: &'a [Stylesheet]) -> Self {
+        let mut idx = Self {
+            by_id: HashMap::new(),
+            by_class: HashMap::new(),
+            by_tag: HashMap::new(),
+            universal: Vec::new(),
+            css_vars: HashMap::new(),
+        };
+
+        let mut order = 0usize;
+        for sheet in sheets {
+            for rule in &sheet.rules {
+                // Record CSS variables from :root, html, body, or global wildcard rules
+                let sel_lower = rule.selector.trim();
+                if sel_lower == ":root"
+                    || sel_lower == "html"
+                    || sel_lower == "body"
+                    || sel_lower == "*"
+                    || sel_lower.contains("data-color-mode")
+                {
+                    for d in &rule.declarations {
+                        if d.property.starts_with("--") {
+                            idx.css_vars.insert(d.property.clone(), d.value.clone());
+                        }
+                    }
+                }
+
+                // Bucket by rightmost compound selector's primary key (#id -> .class -> tag -> *)
+                let right = rule
+                    .selector
+                    .split(|c: char| c.is_whitespace() || c == '>')
+                    .filter(|s| !s.is_empty())
+                    .next_back()
+                    .unwrap_or(rule.selector.as_str());
+
+                let clean = right.split('[').next().unwrap_or(right);
+                if let Some(pos) = clean.find('#') {
+                    let id_part = &clean[pos + 1..];
+                    let id_key = id_part
+                        .split(['.', ':'])
+                        .next()
+                        .unwrap_or(id_part)
+                        .to_string();
+                    idx.by_id.entry(id_key).or_default().push((order, rule));
+                } else if let Some(pos) = clean.find('.') {
+                    let cls_part = &clean[pos + 1..];
+                    let cls_key = cls_part
+                        .split(['.', ':'])
+                        .next()
+                        .unwrap_or(cls_part)
+                        .to_string();
+                    idx.by_class.entry(cls_key).or_default().push((order, rule));
+                } else if !clean.is_empty() && clean != "*" && !clean.starts_with(':') {
+                    idx.by_tag
+                        .entry(clean.to_ascii_lowercase())
+                        .or_default()
+                        .push((order, rule));
+                } else {
+                    idx.universal.push((order, rule));
+                }
+                order += 1;
+            }
+        }
+        idx
     }
 }
 
@@ -152,7 +237,6 @@ fn parse_stylesheet_rules<'i>(parser: &mut Parser<'i>, rules: &mut Vec<CssRule>,
 
         if let Some(kw) = at_keyword_name {
             let cond = selector_parts.join("").to_ascii_lowercase();
-            // Include desktop @media / @layer blocks; skip print / keyframes / max-width small mobile rules
             let should_descend = (kw == "media"
                 && !cond.contains("print")
                 && !cond.contains("max-width: 5")
@@ -257,6 +341,7 @@ fn token_to_text(tok: &Token<'_>) -> String {
         Token::QuotedString(s) => s.as_ref().to_string(),
         Token::Function(f) => format!("{}(", f.as_ref()),
         Token::CloseParenthesis => ")".to_string(),
+        Token::SquareBracketBlock => "[".to_string(),
         Token::Comma => ",".to_string(),
         Token::Colon => ":".to_string(),
         _ => String::new(),
@@ -268,7 +353,8 @@ pub fn compute_style_for_node(
     key: NodeKey,
     sheets: &[Stylesheet],
 ) -> ComputedStyle {
-    compute_style_for_node_themed(arena, key, sheets, false)
+    let idx = IndexedStylesheet::build(sheets);
+    compute_style_indexed(arena, key, &idx, false)
 }
 
 pub fn compute_style_for_node_themed(
@@ -277,13 +363,23 @@ pub fn compute_style_for_node_themed(
     sheets: &[Stylesheet],
     dark_internal: bool,
 ) -> ComputedStyle {
+    let idx = IndexedStylesheet::build(sheets);
+    compute_style_indexed(arena, key, &idx, dark_internal)
+}
+
+/// Fast O(1) indexed selector cascade + `var(--*)` expansion.
+pub fn compute_style_indexed(
+    arena: &DomArena,
+    key: NodeKey,
+    idx: &IndexedStylesheet<'_>,
+    dark_internal: bool,
+) -> ComputedStyle {
     let tag = arena.tag_name(key).unwrap_or("div");
     let mut style = default_ua_style(arena, key, tag, dark_internal);
     if style.display == CssDisplay::None {
         return style;
     }
 
-    // Hide semantic inaccessible / visually-hidden helper classes and [hidden]
     if arena.attr(key, "hidden").is_some()
         || arena.has_class(key, "sr-only")
         || arena.has_class(key, "visually-hidden")
@@ -295,7 +391,6 @@ pub fn compute_style_for_node_themed(
         return style;
     }
 
-    // Utility classes commonly used in GitHub / Tailwind / Primer CSS
     if arena.has_class(key, "d-flex") || arena.has_class(key, "flex") {
         style.display = CssDisplay::Flex;
         style.flex_direction = CssFlexDirection::Row;
@@ -310,17 +405,49 @@ pub fn compute_style_for_node_themed(
         style.center_items = true;
     }
 
-    for sheet in sheets {
-        for rule in &sheet.rules {
-            if matches_simple_selector(arena, key, &rule.selector) {
-                apply_declarations(&mut style, &rule.declarations);
+    let mut matched: Vec<(usize, &CssRule)> = Vec::new();
+    for &(ord, rule) in &idx.universal {
+        if matches_selector_chain(arena, key, &rule.selector) {
+            matched.push((ord, rule));
+        }
+    }
+    if let Some(list) = idx.by_tag.get(&tag.to_ascii_lowercase()) {
+        for &(ord, rule) in list {
+            if matches_selector_chain(arena, key, &rule.selector) {
+                matched.push((ord, rule));
+            }
+        }
+    }
+    if let Some(NodeKind::Element(el)) = arena.nodes.get(key).map(|n| &n.kind) {
+        if let Some(id) = &el.id_attr {
+            if let Some(list) = idx.by_id.get(id) {
+                for &(ord, rule) in list {
+                    if matches_selector_chain(arena, key, &rule.selector) {
+                        matched.push((ord, rule));
+                    }
+                }
+            }
+        }
+        for cls_spur in &el.classes {
+            let cls_name = arena.interner.resolve(cls_spur);
+            if let Some(list) = idx.by_class.get(cls_name) {
+                for &(ord, rule) in list {
+                    if matches_selector_chain(arena, key, &rule.selector) {
+                        matched.push((ord, rule));
+                    }
+                }
             }
         }
     }
 
+    matched.sort_by_key(|(ord, _)| *ord);
+    for (_, rule) in matched {
+        apply_declarations(&mut style, &rule.declarations, &idx.css_vars);
+    }
+
     if let Some(inline) = arena.attr(key, "style") {
         let decls = parse_inline_declarations(inline);
-        apply_declarations(&mut style, &decls);
+        apply_declarations(&mut style, &decls, &idx.css_vars);
     }
 
     style
@@ -479,44 +606,144 @@ fn default_ua_style(arena: &DomArena, key: NodeKey, tag: &str, dark_internal: bo
     s
 }
 
-fn matches_simple_selector(arena: &DomArena, key: NodeKey, selector: &str) -> bool {
+fn matches_selector_chain(arena: &DomArena, key: NodeKey, selector: &str) -> bool {
+    let parts: Vec<&str> = selector
+        .split(|c: char| c.is_whitespace() || c == '>')
+        .filter(|s| !s.is_empty())
+        .collect();
+    if parts.is_empty() {
+        return false;
+    }
+    let last = parts[parts.len() - 1];
+    if !matches_compound_selector(arena, key, last) {
+        return false;
+    }
+    if parts.len() == 1 {
+        return true;
+    }
+    // Check ancestor match for earlier parts
+    let mut cur = arena.nodes.get(key).and_then(|n| n.parent);
+    let mut idx = parts.len() - 1;
+    while idx > 0 {
+        let target = parts[idx - 1];
+        let mut found = false;
+        while let Some(anc) = cur {
+            cur = arena.nodes.get(anc).and_then(|n| n.parent);
+            if matches_compound_selector(arena, anc, target) {
+                found = true;
+                break;
+            }
+        }
+        if !found {
+            return false;
+        }
+        idx -= 1;
+    }
+    true
+}
+
+fn matches_compound_selector(arena: &DomArena, key: NodeKey, compound: &str) -> bool {
     let Some(node) = arena.nodes.get(key) else {
         return false;
     };
     let NodeKind::Element(el) = &node.kind else {
         return false;
     };
-    // Strip pseudo-classes cleanly (e.g. :hover unsupported in static layout)
-    let raw = selector.split_whitespace().last().unwrap_or(selector);
-    if raw.contains(':') {
-        return false;
-    }
-    if raw == "*" {
+    if compound == "*" {
         return true;
     }
-    if let Some(id) = raw.strip_prefix('#') {
-        return el.id_attr.as_deref() == Some(id);
+    // Reject hover/focus/active pseudo-states during static layout
+    if compound.contains(":hover")
+        || compound.contains(":focus")
+        || compound.contains(":active")
+        || compound.contains(":disabled")
+    {
+        return false;
     }
-    if let Some(cls) = raw.strip_prefix('.') {
-        return arena
-            .interner
-            .get(cls)
-            .is_some_and(|spur| el.classes.contains(&spur));
+    let base = compound.split(':').next().unwrap_or(compound);
+    if base.is_empty() {
+        return compound == ":root" && arena.tag_name(key) == Some("html");
     }
-    if let Some((tag_part, cls_part)) = raw.split_once('.') {
-        let tag_ok = arena.tag_name(key) == Some(tag_part);
-        let cls_ok = arena
-            .interner
-            .get(cls_part)
-            .is_some_and(|spur| el.classes.contains(&spur));
-        return tag_ok && cls_ok;
+
+    // Parse tag + #id + multiple .classes + [attr]
+    let clean = base.split('[').next().unwrap_or(base);
+    let mut tag_part = clean;
+    if let Some(pos) = tag_part.find(['#', '.']) {
+        let tag_expected = &tag_part[..pos];
+        if !tag_expected.is_empty() && arena.tag_name(key) != Some(tag_expected) {
+            return false;
+        }
+        tag_part = &tag_part[pos..];
+    } else {
+        return arena.tag_name(key) == Some(clean);
     }
-    arena.tag_name(key) == Some(raw)
+
+    let mut rest = tag_part;
+    while !rest.is_empty() {
+        if let Some(after_hash) = rest.strip_prefix('#') {
+            let next_sep = after_hash.find(['#', '.']).unwrap_or(after_hash.len());
+            let id_expected = &after_hash[..next_sep];
+            if el.id_attr.as_deref() != Some(id_expected) {
+                return false;
+            }
+            rest = &after_hash[next_sep..];
+        } else if let Some(after_dot) = rest.strip_prefix('.') {
+            let next_sep = after_dot.find(['#', '.']).unwrap_or(after_dot.len());
+            let cls_expected = &after_dot[..next_sep];
+            let has = arena
+                .interner
+                .get(cls_expected)
+                .is_some_and(|spur| el.classes.contains(&spur));
+            if !has {
+                return false;
+            }
+            rest = &after_dot[next_sep..];
+        } else {
+            break;
+        }
+    }
+    true
 }
 
-fn apply_declarations(style: &mut ComputedStyle, decls: &[CssDeclaration]) {
+fn resolve_css_vars(raw: &str, vars: &HashMap<String, String>, depth: usize) -> String {
+    if depth >= 4 || !raw.contains("var(") {
+        return raw.to_string();
+    }
+    let Some(start) = raw.find("var(") else {
+        return raw.to_string();
+    };
+    let after = &raw[start + 4..];
+    let Some(end_rel) = after.find(')') else {
+        return raw.to_string();
+    };
+    let inner = &after[..end_rel];
+    let (var_name, fallback) = match inner.split_once(',') {
+        Some((n, fb)) => (n.trim(), Some(fb.trim())),
+        None => (inner.trim(), None),
+    };
+    let sub = vars
+        .get(var_name)
+        .map(|s| s.as_str())
+        .or(fallback)
+        .unwrap_or("");
+    let replaced = format!("{}{}{}", &raw[..start], sub, &after[end_rel + 1..]);
+    resolve_css_vars(&replaced, vars, depth + 1)
+}
+
+fn apply_declarations(
+    style: &mut ComputedStyle,
+    decls: &[CssDeclaration],
+    vars: &HashMap<String, String>,
+) {
     for d in decls {
-        let v = d.value.trim();
+        if d.property.starts_with("--") {
+            continue;
+        }
+        let resolved_val = resolve_css_vars(d.value.trim(), vars, 0);
+        let v = resolved_val.trim();
+        if v.is_empty() {
+            continue;
+        }
         match d.property.as_str() {
             "display" => {
                 style.display = match v {
@@ -540,8 +767,15 @@ fn apply_declarations(style: &mut ComputedStyle, decls: &[CssDeclaration]) {
             "flex-wrap" => {
                 style.flex_wrap = v.starts_with("wrap");
             }
-            "align-items" | "justify-content" => {
+            "align-items" => {
                 if v.contains("center") {
+                    style.center_items = true;
+                }
+            }
+            "justify-content" => {
+                if v.contains("space-between") {
+                    style.space_between = true;
+                } else if v.contains("center") {
                     style.center_items = true;
                 }
             }
@@ -566,9 +800,10 @@ fn apply_declarations(style: &mut ComputedStyle, decls: &[CssDeclaration]) {
                     style.height_px = Some(px);
                 }
             }
-            "padding" | "padding-left" | "padding-right" | "padding-top" | "padding-bottom" => {
+            "padding" | "padding-left" | "padding-right" | "padding-top" | "padding-bottom"
+            | "padding-inline" | "padding-block" => {
                 if let Some(px) = parse_first_px(v) {
-                    style.padding_px = px;
+                    style.padding_px = px.min(64.0);
                 }
             }
             "margin" => {
@@ -576,22 +811,22 @@ fn apply_declarations(style: &mut ComputedStyle, decls: &[CssDeclaration]) {
                     style.margin_auto_x = true;
                 }
                 if let Some(px) = parse_first_px(v) {
-                    style.margin_bottom_px = px;
+                    style.margin_bottom_px = px.min(64.0);
                 }
             }
             "margin-top" => {
                 if let Some(px) = parse_px(v) {
-                    style.margin_top_px = px;
+                    style.margin_top_px = px.min(64.0);
                 }
             }
             "margin-bottom" => {
                 if let Some(px) = parse_px(v) {
-                    style.margin_bottom_px = px;
+                    style.margin_bottom_px = px.min(64.0);
                 }
             }
             "gap" | "column-gap" => {
                 if let Some(px) = parse_px(v) {
-                    style.gap_px = px;
+                    style.gap_px = px.min(64.0);
                 }
             }
             "font-size" => {
@@ -605,17 +840,24 @@ fn apply_declarations(style: &mut ComputedStyle, decls: &[CssDeclaration]) {
                 }
             }
             "background" | "background-color" => {
-                if let Some(col) = parse_color(v) {
+                if let Some(col) = parse_color_anywhere(v) {
                     style.background = Some(col);
                 }
             }
+            "border" | "border-bottom" | "border-top" => {
+                for tok in v.split_whitespace() {
+                    if let Some(col) = parse_color(tok) {
+                        style.border_color = Some(col);
+                    }
+                }
+            }
             "border-color" => {
-                if let Some(col) = parse_color(v) {
+                if let Some(col) = parse_color_anywhere(v) {
                     style.border_color = Some(col);
                 }
             }
             "color" => {
-                if let Some(col) = parse_color(v) {
+                if let Some(col) = parse_color_anywhere(v) {
                     style.color = col;
                 }
             }
@@ -643,6 +885,19 @@ fn parse_px(v: &str) -> Option<f32> {
         return em.trim().parse::<f32>().ok().map(|e| e * 14.0);
     }
     trimmed.parse::<f32>().ok()
+}
+
+fn parse_color_anywhere(v: &str) -> Option<RgbaColor> {
+    if let Some(exact) = parse_color(v) {
+        return Some(exact);
+    }
+    for part in v.split(|c: char| c.is_whitespace() || c == ',') {
+        let trimmed = part.trim();
+        if let Some(col) = parse_color(trimmed) {
+            return Some(col);
+        }
+    }
+    None
 }
 
 fn parse_color(v: &str) -> Option<RgbaColor> {

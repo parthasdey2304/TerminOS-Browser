@@ -84,20 +84,23 @@ impl BrowserTab {
         self.footprint = fp;
     }
 
-    /// Loads HTML bytes into the SlotMap arena DOM, runs inline scripts in Boa, and updates footprint.
+    /// Loads HTML bytes into the SlotMap arena DOM, runs inline scripts (JIT-first -> Bytecode), and updates footprint.
     pub fn load_html(&mut self, url: &str, html_bytes: &[u8], viewport_width: f32) {
         let mut doc = DomDocument::from_html_bytes(url, html_bytes, viewport_width);
-        self.title = doc.title.clone();
-        self.url = url.to_string();
-
         let mut js = JsRuntime::new(url, 16 * 1024 * 1024);
         let scripts = doc.inline_scripts.clone();
-        for script in scripts {
-            let _ = js.eval_on_document(&script, &mut doc, viewport_width);
-        }
+        js.eval_batch_on_document(&scripts, &mut doc, viewport_width);
+        self.load_prepared_document(doc, Some(js));
+    }
+
+    /// Attaches a background-parsed/laid-out `DomDocument` (with optional `JsRuntime`) cleanly.
+    pub fn load_prepared_document(&mut self, doc: DomDocument, js: Option<JsRuntime>) {
+        self.url = doc.url.clone();
         self.title = doc.title.clone();
         self.dom = Some(doc);
-        self.js = Some(js);
+        if let Some(rt) = js {
+            self.js = Some(rt);
+        }
         self.last_active = Instant::now();
         self.recalculate_footprint();
     }

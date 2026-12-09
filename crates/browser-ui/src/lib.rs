@@ -11,11 +11,12 @@ use browser_core::{
     ResourceKind, TabId,
 };
 use browser_devtools::{CdpDispatcher, CdpRequest, DevToolsTab};
-use browser_dom::{DetectedLoginForm, PaintKind, TerminalPageSnapshot};
+use browser_dom::{DetectedLoginForm, DomDocument, PaintKind, TerminalPageSnapshot};
 use browser_extensions::{
     load_extensions_from_dir, load_unpacked_extension, ExtensionHost, ExtensionNetworkBridge,
     LoadedExtension,
 };
+use browser_js::JsRuntime;
 use browser_net::NetworkPipeline;
 use browser_tabs::{TabLifecycleState, TabManager};
 use browser_vault::{PasswordVault, PlatformBiometricGate, VaultCredential};
@@ -98,16 +99,13 @@ pub struct AgentTabInfo {
 }
 
 enum FetchResultMsg {
-    Html {
+    PreparedDocument {
         tab_id: TabId,
         url: String,
-        body: Vec<u8>,
+        doc: Box<DomDocument>,
+        external_scripts: Vec<String>,
+        css_count: usize,
         from_cache: bool,
-    },
-    Stylesheet {
-        tab_id: TabId,
-        doc_url: String,
-        css_text: String,
     },
     Image {
         url: String,
@@ -153,6 +151,7 @@ pub struct TerminOsApp {
     fetch_tx: mpsc::Sender<FetchResultMsg>,
     fetch_rx: mpsc::Receiver<FetchResultMsg>,
     agent_rx: Option<mpsc::Receiver<AgentUiCommand>>,
+    egui_ctx: egui::Context,
     pub orbital_scene: OrbitalScene3D,
     pub hero_texture: Option<TextureHandle>,
     pub icon_texture: Option<TextureHandle>,
@@ -259,6 +258,7 @@ impl TerminOsApp {
             fetch_tx,
             fetch_rx,
             agent_rx,
+            egui_ctx: cc.egui_ctx.clone(),
             orbital_scene: OrbitalScene3D::default(),
             hero_texture,
             icon_texture,
@@ -371,6 +371,7 @@ impl TerminOsApp {
 
         let net = Arc::clone(&self.net);
         let tx = self.fetch_tx.clone();
+        let ctx_wake = self.egui_ctx.clone();
         let url_clone = normalized.to_string();
         self.status_toast = Some(format!("Loading {url_clone}..."));
         self.tokio_rt.spawn(async move {
@@ -380,90 +381,126 @@ impl TerminOsApp {
                 kind: ResourceKind::Document,
                 method: "GET".into(),
             };
-            match net.fetch(req, false).await {
-                Ok(doc) => {
-                    let _ = tx.send(FetchResultMsg::Html {
-                        tab_id,
-                        url: doc.url,
-                        body: doc.body,
-                        from_cache: doc.from_cache,
-                    });
-                }
+            let doc_resp = match net.fetch(req, false).await {
+                Ok(d) => d,
                 Err(err) => {
                     let _ = tx.send(FetchResultMsg::Error {
                         tab_id,
                         url: url_clone,
                         message: err.to_string(),
                     });
+                    ctx_wake.request_repaint();
+                    return;
+                }
+            };
+
+            let final_url = doc_resp.url.clone();
+            let from_cache = doc_resp.from_cache;
+            let mut dom_doc = DomDocument::from_html_bytes(&final_url, &doc_resp.body, vp_w);
+
+            // Fetch external CSS stylesheets and external <script src="..."> concurrently in parallel
+            let mut css_set = tokio::task::JoinSet::new();
+            for href in dom_doc.stylesheet_urls.iter().take(8) {
+                let resolved = resolve_href(&final_url, href);
+                let net_c = Arc::clone(&net);
+                let src_u = final_url.clone();
+                css_set.spawn(async move {
+                    let req = OutgoingRequest {
+                        url: resolved,
+                        source_url: src_u,
+                        kind: ResourceKind::Stylesheet,
+                        method: "GET".into(),
+                    };
+                    net_c
+                        .fetch(req, false)
+                        .await
+                        .ok()
+                        .map(|r| String::from_utf8_lossy(&r.body).into_owned())
+                });
+            }
+
+            let mut js_set = tokio::task::JoinSet::new();
+            for src in dom_doc.script_urls.iter().take(8) {
+                let resolved = resolve_href(&final_url, src);
+                let net_c = Arc::clone(&net);
+                let src_u = final_url.clone();
+                js_set.spawn(async move {
+                    let req = OutgoingRequest {
+                        url: resolved,
+                        source_url: src_u,
+                        kind: ResourceKind::Script,
+                        method: "GET".into(),
+                    };
+                    net_c
+                        .fetch(req, false)
+                        .await
+                        .ok()
+                        .map(|r| String::from_utf8_lossy(&r.body).into_owned())
+                });
+            }
+
+            let mut css_texts = Vec::new();
+            while let Some(res) = css_set.join_next().await {
+                if let Ok(Some(css)) = res {
+                    css_texts.push(css);
+                }
+            }
+            let css_count = css_texts.len();
+            if !css_texts.is_empty() {
+                dom_doc.apply_external_stylesheets(&css_texts, vp_w);
+            }
+
+            let mut external_scripts = Vec::new();
+            while let Some(res) = js_set.join_next().await {
+                if let Ok(Some(js_code)) = res {
+                    external_scripts.push(js_code);
+                }
+            }
+
+            let img_srcs: Vec<String> = dom_doc.image_urls.iter().take(16).cloned().collect();
+            let _ = tx.send(FetchResultMsg::PreparedDocument {
+                tab_id,
+                url: final_url.clone(),
+                doc: Box::new(dom_doc),
+                external_scripts,
+                css_count,
+                from_cache,
+            });
+            ctx_wake.request_repaint();
+
+            // Fetch and decode images concurrently after document is already ready to display
+            let mut img_set = tokio::task::JoinSet::new();
+            for src in img_srcs {
+                let resolved = resolve_href(&final_url, &src);
+                let net_c = Arc::clone(&net);
+                let src_u = final_url.clone();
+                img_set.spawn(async move {
+                    let req = OutgoingRequest {
+                        url: resolved.clone(),
+                        source_url: src_u,
+                        kind: ResourceKind::Image,
+                        method: "GET".into(),
+                    };
+                    let resp = net_c.fetch(req, false).await.ok()?;
+                    let dyn_img = image::load_from_memory(&resp.body).ok()?;
+                    let resized = dyn_img.thumbnail(640, 480).to_rgba8();
+                    let w = resized.width() as usize;
+                    let h = resized.height() as usize;
+                    Some((resolved, resized.into_raw(), w, h))
+                });
+            }
+            while let Some(res) = img_set.join_next().await {
+                if let Ok(Some((img_url, rgba, width, height))) = res {
+                    let _ = tx.send(FetchResultMsg::Image {
+                        url: img_url,
+                        rgba,
+                        width,
+                        height,
+                    });
+                    ctx_wake.request_repaint();
                 }
             }
         });
-    }
-
-    fn fetch_document_subresources(&mut self, tab_id: TabId, base_url: &str, css_hrefs: Vec<String>, img_srcs: Vec<String>) {
-        // Fetch up to 6 external stylesheets through NetworkPipeline + AdBlock
-        for href in css_hrefs.into_iter().take(6) {
-            let resolved = resolve_href(base_url, &href);
-            let cache_key = format!("css:{tab_id:?}:{resolved}");
-            if self.requested_subresources.contains(&cache_key) {
-                continue;
-            }
-            self.requested_subresources.insert(cache_key);
-            let net = Arc::clone(&self.net);
-            let tx = self.fetch_tx.clone();
-            let doc_url = base_url.to_string();
-            self.tokio_rt.spawn(async move {
-                let req = OutgoingRequest {
-                    url: resolved,
-                    source_url: doc_url.clone(),
-                    kind: ResourceKind::Stylesheet,
-                    method: "GET".into(),
-                };
-                if let Ok(resp) = net.fetch(req, false).await {
-                    let css_text = String::from_utf8_lossy(&resp.body).into_owned();
-                    let _ = tx.send(FetchResultMsg::Stylesheet {
-                        tab_id,
-                        doc_url,
-                        css_text,
-                    });
-                }
-            });
-        }
-
-        // Fetch up to 12 page images through NetworkPipeline + AdBlock
-        for src in img_srcs.into_iter().take(12) {
-            let resolved = resolve_href(base_url, &src);
-            if self.image_textures.contains_key(&resolved)
-                || self.requested_subresources.contains(&resolved)
-            {
-                continue;
-            }
-            self.requested_subresources.insert(resolved.clone());
-            let net = Arc::clone(&self.net);
-            let tx = self.fetch_tx.clone();
-            let source_url = base_url.to_string();
-            self.tokio_rt.spawn(async move {
-                let req = OutgoingRequest {
-                    url: resolved.clone(),
-                    source_url,
-                    kind: ResourceKind::Image,
-                    method: "GET".into(),
-                };
-                if let Ok(resp) = net.fetch(req, false).await {
-                    if let Ok(dyn_img) = image::load_from_memory(&resp.body) {
-                        let resized = dyn_img.thumbnail(640, 480).to_rgba8();
-                        let width = resized.width() as usize;
-                        let height = resized.height() as usize;
-                        let _ = tx.send(FetchResultMsg::Image {
-                            url: resolved,
-                            rgba: resized.into_raw(),
-                            width,
-                            height,
-                        });
-                    }
-                }
-            });
-        }
     }
 
     fn navigate_history_step(&mut self, delta: isize) {
@@ -511,54 +548,40 @@ impl TerminOsApp {
     }
 
     fn poll_network_results(&mut self, ctx: &egui::Context) {
-        let mut subresource_jobs = Vec::new();
         let vp_w = self.last_viewport_width.max(720.0);
 
         while let Ok(msg) = self.fetch_rx.try_recv() {
             match msg {
-                FetchResultMsg::Html {
+                FetchResultMsg::PreparedDocument {
                     tab_id,
                     url,
-                    body,
+                    mut doc,
+                    external_scripts,
+                    css_count,
                     from_cache,
                 } => {
-                    let mut css_links = Vec::new();
-                    let mut img_urls = Vec::new();
+                    let mut js = JsRuntime::new(&url, 16 * 1024 * 1024);
+                    if let Ok(origin) = Origin::from_url(&url) {
+                        if let Ok(kv) = self.net.store.get_local_storage(&origin) {
+                            js.set_local_storage(kv);
+                        }
+                    }
+
+                    // Run inline scripts + fetched external scripts (JIT first -> Bytecode Cache)
+                    let mut all_scripts = doc.inline_scripts.clone();
+                    all_scripts.extend(external_scripts);
+                    let script_count = all_scripts.len();
+                    js.eval_batch_on_document(&all_scripts, &mut doc, vp_w);
+
                     if let Some(tab) = self.tabs.tabs.iter_mut().find(|t| t.id == tab_id) {
-                        tab.load_html(&url, &body, vp_w);
-                        if let Some(doc) = &tab.dom {
-                            css_links = doc.stylesheet_urls.clone();
-                            img_urls = doc.image_urls.clone();
-                        }
-                        if let (Ok(origin), Some(js)) = (Origin::from_url(&url), tab.js.as_mut()) {
-                            if let Ok(kv) = self.net.store.get_local_storage(&origin) {
-                                js.set_local_storage(kv);
-                            }
-                        }
+                        tab.load_prepared_document(*doc, Some(js));
                     }
-                    if !css_links.is_empty() || !img_urls.is_empty() {
-                        subresource_jobs.push((tab_id, url.clone(), css_links, img_urls));
-                    }
-                    self.status_toast = Some(if from_cache {
-                        format!("Loaded {url} from disk cache")
-                    } else {
-                        format!("Rendered {url}")
-                    });
+
+                    let src_lbl = if from_cache { "cache" } else { "network" };
+                    self.status_toast = Some(format!(
+                        "Loaded {url} ({src_lbl}) · {css_count} CSS sheets · {script_count} JS scripts"
+                    ));
                     self.run_extensions_for_active();
-                }
-                FetchResultMsg::Stylesheet {
-                    tab_id,
-                    doc_url,
-                    css_text,
-                } => {
-                    if let Some(tab) = self.tabs.tabs.iter_mut().find(|t| t.id == tab_id) {
-                        if let Some(doc) = tab.dom.as_mut() {
-                            if doc.url == doc_url {
-                                doc.apply_external_stylesheets(&[css_text], vp_w);
-                                tab.recalculate_footprint();
-                            }
-                        }
-                    }
                 }
                 FetchResultMsg::Image {
                     url,
@@ -588,10 +611,6 @@ impl TerminOsApp {
                     self.status_toast = Some(message);
                 }
             }
-        }
-
-        for (tid, doc_url, css_links, img_urls) in subresource_jobs {
-            self.fetch_document_subresources(tid, &doc_url, css_links, img_urls);
         }
     }
 
@@ -1685,11 +1704,25 @@ impl TerminOsApp {
                     DevToolsTab::NetworkAndMemory => {
                         if let Some(tab) = self.tabs.active() {
                             let fp = &tab.footprint;
+                            let (tier_str, jit_hits, bc_hits) = tab
+                                .js
+                                .as_ref()
+                                .map(|j| {
+                                    (
+                                        format!("{:?}", j.profiler.tier),
+                                        j.profiler.jit_hits,
+                                        j.profiler.bytecode_cache_hits,
+                                    )
+                                })
+                                .unwrap_or(("None".into(), 0, 0));
                             ui.label(
                                 RichText::new(format!(
-                                    "Tab: {} ({:?})\nDOM Arena: {} KB\nString Interner: {} KB\nTaffy Layout: {} KB\nBoa JS Heap: {} KB\nBytecode Cache: {} KB\nOS Process RSS: {:.1} MB",
+                                    "Tab: {} ({:?})\nJS Tier: {} (JIT hits: {}, Bytecode hits: {})\nDOM Arena: {} KB\nString Interner: {} KB\nTaffy Layout: {} KB\nJS Heap: {} KB\nJIT + Bytecode Cache: {} KB\nOS Process RSS: {:.1} MB",
                                     tab.title,
                                     tab.state,
+                                    tier_str,
+                                    jit_hits,
+                                    bc_hits,
                                     fp.dom_arena_bytes / 1024,
                                     fp.interner_bytes / 1024,
                                     fp.layout_tree_bytes / 1024,
@@ -1998,7 +2031,7 @@ impl TerminOsApp {
             .tabs
             .active()
             .and_then(|t| t.dom.as_ref())
-            .map(|d| d.detect_login_forms())
+            .map(|d| d.cached_login_forms.clone())
             .unwrap_or_default();
 
         let has_saved_cred = self
@@ -2006,12 +2039,13 @@ impl TerminOsApp {
             .as_ref()
             .is_some_and(|v| v.has_credential_for(url));
 
-        let (boxes, doc_h) = self
+        let (boxes, doc_h, page_bg) = self
             .tabs
             .active()
             .and_then(|t| t.dom.as_ref())
-            .map(|d| (d.layout_boxes.clone(), d.document_height))
-            .unwrap_or_default();
+            .map(|d| (d.layout_boxes.clone(), d.document_height, d.page_background))
+            .unwrap_or_else(|| (Vec::new(), 320.0, browser_dom::RgbaColor::new(255, 255, 255, 255)));
+        let page_is_dark = page_bg.luma() < 120.0;
 
         let avail_w = ui.available_width().max(320.0);
         let avail_h = ui.available_height().max(320.0);
@@ -2167,13 +2201,24 @@ impl TerminOsApp {
                         }
                         PaintKind::Text { text } => {
                             if !text.is_empty() {
+                                if let Some(bg) = b.style.background.filter(|c| c.a > 0) {
+                                    ui.painter().rect_filled(
+                                        box_rect,
+                                        CornerRadius::same(b.style.border_radius_px.min(255.0) as u8),
+                                        Color32::from_rgba_unmultiplied(bg.r, bg.g, bg.b, bg.a),
+                                    );
+                                }
                                 let sz = b.style.font_size_px.clamp(12.0, 36.0);
-                                let col = Color32::from_rgba_unmultiplied(
-                                    b.style.color.r,
-                                    b.style.color.g,
-                                    b.style.color.b,
-                                    b.style.color.a,
-                                );
+                                let mut c = b.style.color;
+                                let bg_is_dark = b
+                                    .style
+                                    .background
+                                    .filter(|bg| bg.a > 120)
+                                    .map_or(page_is_dark, |bg| bg.luma() < 120.0);
+                                if bg_is_dark && c.luma() < 90.0 {
+                                    c = browser_dom::RgbaColor::new(230, 237, 243, 255);
+                                }
+                                let col = Color32::from_rgba_unmultiplied(c.r, c.g, c.b, c.a);
                                 let mut rt = RichText::new(text).size(sz).color(col);
                                 if b.style.bold || sz >= 20.0 {
                                     rt = rt.strong();
@@ -2192,12 +2237,36 @@ impl TerminOsApp {
                         }
                         PaintKind::Link { text, href } => {
                             if !text.is_empty() {
-                                let col = Color32::from_rgba_unmultiplied(
-                                    b.style.color.r,
-                                    b.style.color.g,
-                                    b.style.color.b,
-                                    b.style.color.a,
-                                );
+                                if let Some(bg) = b.style.background.filter(|c| c.a > 0) {
+                                    ui.painter().rect_filled(
+                                        box_rect,
+                                        CornerRadius::same(b.style.border_radius_px.max(4.0).min(255.0) as u8),
+                                        Color32::from_rgba_unmultiplied(bg.r, bg.g, bg.b, bg.a),
+                                    );
+                                }
+                                if let Some(border) = b.style.border_color.filter(|c| c.a > 0) {
+                                    ui.painter().rect_stroke(
+                                        box_rect,
+                                        CornerRadius::same(b.style.border_radius_px.max(4.0).min(255.0) as u8),
+                                        Stroke::new(
+                                            1.0,
+                                            Color32::from_rgba_unmultiplied(
+                                                border.r, border.g, border.b, border.a,
+                                            ),
+                                        ),
+                                        StrokeKind::Inside,
+                                    );
+                                }
+                                let mut c = b.style.color;
+                                let bg_is_dark = b
+                                    .style
+                                    .background
+                                    .filter(|bg| bg.a > 120)
+                                    .map_or(page_is_dark, |bg| bg.luma() < 120.0);
+                                if bg_is_dark && c.luma() < 110.0 {
+                                    c = browser_dom::RgbaColor::new(121, 192, 255, 255);
+                                }
+                                let col = Color32::from_rgba_unmultiplied(c.r, c.g, c.b, c.a);
                                 let sz = b.style.font_size_px.clamp(12.0, 20.0);
                                 let draw_rect = Rect::from_min_size(
                                     box_rect.min,
