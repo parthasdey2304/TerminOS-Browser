@@ -75,13 +75,23 @@ TerminOS-Browser/
 
 Verified after Phase 5 completion with `cargo test --workspace` and the release binary (`TerminOS-Browser-Installed\terminos-browser.exe`):
 
-- **Workspace Test Suite (`cargo test --workspace`):** **12 passed, 0 failed** across all crates (`browser-core`, `browser-net`, `browser-dom`, `browser-js`, `browser-tabs`, `browser-vault`, `browser-devtools`, `browser-extensions`).
+- **Workspace Test Suite (`cargo test --workspace`):** **13 passed, 0 failed** across all crates (`browser-core`, `browser-net`, `browser-dom`, `browser-js`, `browser-tabs`, `browser-vault`, `browser-devtools`, `browser-extensions`, `terminos-browser`).
 - **Release Benchmark (`terminos-browser.exe --benchmark`):**
   - **AdBlock Pre-Parser Gate:** Blocked `https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js` before parser/DOM instantiation.
-  - **30 Loaded HTML + JS Tabs:** `Tab Engine RAM: 7.96 MB` | `OS RSS: 26.3 MB`.
-  - **After Hibernating 29 Inactive Tabs:** `Freed 7.70 MB` | `Remaining Tab Engine RAM: 0.26 MB` | `OS RSS: 17.5 MB`.
+  - **30 Loaded HTML + JS Tabs:** `Tab Engine RAM: 7.96 MB` | `OS RSS: 26.2 MB`.
+  - **After Hibernating 29 Inactive Tabs:** `Freed 7.70 MB` | `Remaining Tab Engine RAM: 0.26 MB` | `OS RSS: 17.4 MB`.
   - **Biometric Vault Form Autofill:** `OK` (verified `<form>` / `<input type="password">` detection + AES-256-GCM decrypt + arena injection).
   - **Manifest V3 Extensions Loaded:** `3` (`ublock-pure-mv3`, `dark-reader-rust`, `terminos-page-tools`).
+
+---
+
+## TerminOS Terminal & Subagent Integration
+
+`TerminOS Browser` integrates directly with `TerminOS` (`terminos-core`):
+
+- **Terminal Browsing (`--terminal-view`):** Render any page inline inside a terminal (`terminos-browser.exe --terminal-view https://example.com`) or inside `terminos` via `/browser -t <url>`.
+- **GUI Launch from Terminal:** Run `/browser [url]` in `terminos` to spawn or focus the frameless browser window.
+- **Authenticated Subagent Bridge (`127.0.0.1` + 256-bit Bearer token in `data/agent_bridge.json`):** Enables `terminos` and its subagents to call `browser_open`, `browser_navigate`, `browser_read`, `browser_interact` (`click` / `type` / `eval` / `back` / `forward` / `reload`), and `browser_tabs` (`list` / `new` / `switch` / `hibernate`).
 
 ---
 
