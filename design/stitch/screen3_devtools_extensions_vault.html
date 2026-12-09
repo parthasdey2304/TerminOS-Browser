@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>TerminOS Browser â€” Inspect &amp; Vault</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "surface-container": "#1c1f2a",
+            "on-primary-fixed": "#001f25",
+            "on-secondary-fixed": "#25005a",
+            "surface-container-lowest": "#0a0e18",
+            "surface": "#10131d",
+            "on-secondary": "#3f008e",
+            "surface-tint": "#2fd9f4",
+            "on-background": "#e0e2f1",
+            "on-primary-fixed-variant": "#004e5a",
+            "tertiary-fixed": "#79f7ea",
+            "on-surface": "#e0e2f1",
+            "on-surface-variant": "#bbc9cd",
+            "background": "#10131d",
+            "surface-variant": "#313440",
+            "error-container": "#93000a",
+            "on-secondary-fixed-variant": "#5a00c6",
+            "secondary-fixed": "#eaddff",
+            "tertiary-container": "#53d4c8",
+            "surface-container-highest": "#313440",
+            "on-primary-container": "#005763",
+            "surface-container-low": "#181b26",
+            "primary-container": "#22d3ee",
+            "on-primary": "#00363e",
+            "surface-container-high": "#262a35",
+            "tertiary": "#73f1e4",
+            "secondary-container": "#6001d1",
+            "on-error": "#690005",
+            "on-tertiary": "#003733",
+            "on-tertiary-fixed": "#00201d",
+            "surface-dim": "#10131d",
+            "primary": "#8aebff",
+            "primary-fixed-dim": "#2fd9f4",
+            "inverse-surface": "#e0e2f1",
+            "outline-variant": "#3c494c",
+            "error": "#ffb4ab",
+            "on-tertiary-fixed-variant": "#00504a",
+            "surface-bright": "#363944",
+            "secondary": "#d2bbff",
+            "outline": "#859397",
+            "primary-fixed": "#a2eeff",
+            "secondary-fixed-dim": "#d2bbff",
+            "inverse-on-surface": "#2d303b",
+            "on-secondary-container": "#c9aeff",
+            "inverse-primary": "#006877",
+            "on-error-container": "#ffdad6",
+            "tertiary-fixed-dim": "#5adace",
+            "on-tertiary-container": "#005953"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "gutter": "0.75rem",
+            "space-sm": "0.5rem",
+            "space-md": "0.75rem",
+            "space-xs": "0.25rem",
+            "margin": "1rem",
+            "space-lg": "1rem",
+            "space-xl": "1.5rem"
+          },
+          "fontFamily": {
+            "label-lg": ["Inter"],
+            "body-md": ["Inter"],
+            "label-md": ["JetBrains Mono"],
+            "headline-md": ["Inter"],
+            "body-lg": ["Inter"],
+            "label-sm": ["JetBrains Mono"],
+            "headline-sm": ["Inter"],
+            "body-sm": ["Inter"],
+            "headline-lg": ["Inter"]
+          },
+          "fontSize": {
+            "label-lg": ["13px", { "lineHeight": "18px", "fontWeight": "500" }],
+            "body-md": ["13px", { "lineHeight": "18px", "fontWeight": "400" }],
+            "label-md": ["12px", { "lineHeight": "16px", "fontWeight": "500" }],
+            "headline-md": ["20px", { "lineHeight": "28px", "letterSpacing": "-0.015em", "fontWeight": "600" }],
+            "body-lg": ["15px", { "lineHeight": "22px", "fontWeight": "400" }],
+            "label-sm": ["11px", { "lineHeight": "14px", "letterSpacing": "0.02em", "fontWeight": "500" }],
+            "headline-sm": ["16px", { "lineHeight": "22px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+            "body-sm": ["12px", { "lineHeight": "16px", "fontWeight": "400" }],
+            "headline-lg": ["28px", { "lineHeight": "36px", "letterSpacing": "-0.02em", "fontWeight": "600" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+      font-size: 16px;
+      line-height: 1;
+      user-select: none;
+    }
+    .glass-panel {
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+    }
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #313440;
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #3c494c;
+    }
+  </style>
+</head>
+<body class="bg-surface-container-lowest text-on-surface font-body-md text-body-md h-screen w-screen overflow-hidden flex flex-col select-none">
+<!-- TOP BAR (36px ultra-compact single-line frameless chrome) -->
+<header class="bg-surface-container-low dark:bg-surface-container-low border-b border-outline-variant dark:border-outline-variant flex justify-between items-center w-full px-space-sm h-9 shrink-0 z-30">
+<!-- Left: Brand + Tabs -->
+<div class="flex items-center gap-space-sm h-full min-w-0">
+<div class="flex items-center gap-space-xs pr-space-sm border-r border-outline-variant/60">
+<span class="material-symbols-outlined text-primary" data-icon="terminal">terminal</span>
+<span class="text-headline-sm font-headline-sm text-primary dark:text-primary tracking-tight">TerminOS</span>
+</div>
+<!-- Tabs -->
+<nav class="flex items-center gap-space-xs h-full">
+<!-- Active Tab -->
+<button class="h-full px-space-md flex items-center gap-space-xs bg-surface-container-lowest text-primary font-label-sm text-label-sm border-t-2 border-b-2 border-primary-container shadow-[0_0_12px_rgba(34,211,238,0.2)] transition-all duration-150 active:scale-95">
+<span class="w-1.5 h-1.5 rounded-full bg-primary-container shadow-[0_0_6px_rgba(34,211,238,0.8)]"></span>
+<span>Next.js App Â· 18.4 MB</span>
+</button>
+<!-- Hibernated Tabs -->
+<button class="h-7 px-space-sm rounded flex items-center gap-space-xs text-on-surface-variant dark:text-on-surface-variant font-label-sm text-label-sm hover:bg-surface-variant dark:hover:bg-surface-variant hover:text-on-surface dark:hover:text-on-surface transition-all duration-150 active:scale-95">
+<span>YouTube Â· ðŸ’¤ 0 MB</span>
+</button>
+<button class="h-7 px-space-sm rounded flex items-center gap-space-xs text-on-surface-variant dark:text-on-surface-variant font-label-sm text-label-sm hover:bg-surface-variant dark:hover:bg-surface-variant hover:text-on-surface dark:hover:text-on-surface transition-all duration-150 active:scale-95">
+<span>Docs Â· ðŸ’¤ 0 MB</span>
+</button>
+</nav>
+</div>
+<!-- Center: Omnibox -->
+<div class="flex-1 max-w-xl mx-space-md">
+<div class="flex items-center justify-between bg-surface-container-lowest border border-outline-variant rounded-lg px-space-sm h-7 focus-within:border-primary-container focus-within:shadow-[0_0_14px_rgba(34,211,238,0.18)] transition-all">
+<div class="flex items-center gap-space-xs min-w-0 flex-1">
+<span class="material-symbols-outlined text-tertiary" data-icon="lock">lock</span>
+<input class="bg-transparent border-0 p-0 text-body-sm font-body-sm text-on-surface w-full focus:ring-0 truncate" readonly="" type="text" value="https://app.terminos.dev/login"/>
+</div>
+<div class="flex items-center gap-space-xs shrink-0 pl-space-sm">
+<!-- AdBlock Shield Badge -->
+<span class="flex items-center gap-1 px-1.5 py-0.5 rounded bg-tertiary/10 border border-tertiary/30 text-tertiary font-label-sm text-label-sm">
+<span class="material-symbols-outlined text-tertiary" data-icon="shield" style="font-size: 13px;">shield</span>
+<span>412 blocked</span>
+</span>
+<button class="p-1 rounded text-on-surface-variant hover:bg-surface-variant hover:text-on-surface transition-all active:scale-95" title="Bookmark">
+<span class="material-symbols-outlined" data-icon="star">star</span>
+</button>
+<button class="p-1 rounded bg-primary-container/15 text-primary shadow-[0_0_8px_rgba(34,211,238,0.25)] transition-all active:scale-95" title="Biometric Key Active">
+<span class="material-symbols-outlined" data-icon="key">key</span>
+</button>
+</div>
+</div>
+</div>
+<!-- Right: Extensions, DevTools, Window Controls -->
+<div class="flex items-center gap-space-xs shrink-0">
+<!-- Extensions Icon (Active Glowing State) -->
+<button class="h-7 px-2 rounded flex items-center gap-1 bg-primary-container/20 border border-primary-container/60 text-primary shadow-[0_0_12px_rgba(34,211,238,0.3)] transition-all duration-150 active:scale-95" id="ext-toggle-btn" title="Extensions (MV3)">
+<span class="material-symbols-outlined" data-icon="extension">extension</span>
+</button>
+<!-- DevTools Active Toggle -->
+<button class="h-7 px-2 rounded flex items-center gap-1 bg-primary-container text-on-primary font-label-sm text-label-sm shadow-[0_0_12px_rgba(34,211,238,0.35)] transition-all duration-150 active:scale-95" id="devtools-toggle-btn" title="DevTools Inspect Mode">
+<span class="font-label-sm text-label-sm font-semibold">&lt;/&gt;</span>
+</button>
+<div class="w-px h-4 bg-outline-variant mx-1"></div>
+<!-- Window Controls -->
+<button class="p-1 rounded text-on-surface-variant hover:bg-surface-variant hover:text-on-surface transition-all active:scale-95">
+<span class="material-symbols-outlined" data-icon="minimize">minimize</span>
+</button>
+<button class="p-1 rounded text-on-surface-variant hover:bg-surface-variant hover:text-on-surface transition-all active:scale-95">
+<span class="material-symbols-outlined" data-icon="crop_square">crop_square</span>
+</button>
+<button class="p-1 rounded text-on-surface-variant hover:bg-error-container hover:text-on-error-container transition-all active:scale-95">
+<span class="material-symbols-outlined" data-icon="close">close</span>
+</button>
+</div>
+</header>
+<!-- MAIN 3-PART WORKSPACE -->
+<div class="flex-1 flex min-h-0 relative overflow-hidden">
+<!-- 1. LEFT/MAIN WEB CONTENT VIEWPORT -->
+<main class="flex-1 bg-surface-container-lowest relative flex items-center justify-center p-space-xl overflow-auto">
+<!-- Subtle Ambient Grid & Glow -->
+<div class="absolute inset-0 pointer-events-none opacity-25 bg-[radial-gradient(circle_at_30%_25%,rgba(34,211,238,0.12),transparent_45%),radial-gradient(circle_at_75%_75%,rgba(115,241,228,0.08),transparent_40%)]"></div>
+<!-- Rendered Login Page Card -->
+<div class="relative w-full max-w-[380px] bg-surface-container-low/90 glass-panel border border-outline-variant rounded-xl p-space-xl shadow-[0_0_32px_rgba(0,0,0,0.45)]">
+<div class="flex items-center gap-space-sm mb-space-lg">
+<div class="w-8 h-8 rounded-lg bg-primary-container/15 border border-primary-container/40 flex items-center justify-center text-primary">
+<span class="material-symbols-outlined" data-icon="deployed_code">deployed_code</span>
+</div>
+<div>
+<h1 class="font-headline-md text-headline-md text-on-surface">Sign in to Next.js Studio</h1>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Workspace: terminos-core-v2</p>
+</div>
+</div>
+<form class="space-y-space-lg" id="login-form" onsubmit="event.preventDefault();">
+<div>
+<label class="block font-label-lg text-label-lg text-on-surface-variant mb-1.5" for="email-input">Email address</label>
+<input class="w-full bg-surface-container-lowest border border-outline-variant rounded-lg px-3 py-2 text-body-md font-body-md text-on-surface placeholder-outline focus:border-primary-container focus:ring-1 focus:ring-primary-container transition-all" id="email-input" placeholder="name@company.dev" type="email"/>
+</div>
+<div class="relative">
+<div class="flex items-center justify-between mb-1.5">
+<label class="block font-label-lg text-label-lg text-on-surface-variant" for="password-input">Password</label>
+<a class="font-body-sm text-body-sm text-primary hover:underline" href="#">Forgot?</a>
+</div>
+<input class="w-full bg-surface-container-lowest border border-primary-container/70 rounded-lg px-3 py-2 text-body-md font-body-md text-on-surface placeholder-outline shadow-[0_0_14px_rgba(34,211,238,0.12)] focus:border-primary-container focus:ring-1 focus:ring-primary-container transition-all" id="password-input" placeholder="â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢" type="password"/>
+<!-- INLINE FLOATING FROSTED-GLASS BIOMETRIC VAULT AUTOFILL PROMPT -->
+<div class="mt-2.5 bg-surface-container/90 glass-panel border border-primary-container/50 rounded-xl p-space-md shadow-[0_0_24px_rgba(34,211,238,0.14)] flex items-center justify-between gap-space-md" id="biometric-prompt">
+<div class="flex items-center gap-space-sm min-w-0">
+<div class="w-8 h-8 rounded-lg bg-primary-container/20 border border-primary-container/40 flex items-center justify-center text-primary shrink-0">
+<span class="material-symbols-outlined" data-icon="fingerprint">fingerprint</span>
+</div>
+<div class="min-w-0">
+<div class="font-label-sm text-label-sm text-primary flex items-center gap-1">
+<span>Windows Hello Verified</span>
+</div>
+<div class="font-label-md text-label-md text-on-surface truncate">
+                    Autofill user@terminos.dev â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢
+                  </div>
+</div>
+</div>
+<button class="shrink-0 bg-primary-container text-on-primary font-label-lg text-label-lg px-3 py-1.5 rounded-lg shadow-[0_0_14px_rgba(34,211,238,0.3)] hover:bg-primary transition-all active:scale-95" id="fill-signin-btn" type="button">
+                Fill &amp; Sign In
+              </button>
+</div>
+</div>
+<button class="w-full bg-surface-container-high border border-outline-variant text-on-surface font-label-lg text-label-lg py-2 rounded-lg hover:bg-surface-variant transition-all active:scale-95" type="submit">
+            Continue with SSO
+          </button>
+</form>
+</div>
+<!-- 2. TOP-RIGHT ANCHORED EXTENSIONS POP-UP -->
+<aside class="absolute top-2 right-3 w-[320px] bg-surface-container-low/95 glass-panel border border-outline-variant rounded-xl shadow-[0_12px_36px_rgba(0,0,0,0.6),0_0_20px_rgba(34,211,238,0.08)] p-space-md z-20" id="extensions-popup">
+<div class="flex items-center justify-between pb-space-sm mb-space-sm border-b border-outline-variant/70">
+<div class="flex items-center gap-1.5">
+<span class="material-symbols-outlined text-primary" data-icon="extension">extension</span>
+<span class="font-label-lg text-label-lg text-on-surface">Extensions (Manifest V3)</span>
+</div>
+<span class="font-label-sm text-label-sm text-tertiary bg-tertiary/10 px-1.5 py-0.5 rounded">3 Loaded</span>
+</div>
+<div class="space-y-space-xs">
+<!-- Extension 1 -->
+<div class="flex items-center justify-between p-2 rounded-lg bg-surface-container-lowest/70 border border-outline-variant/60">
+<div class="min-w-0">
+<div class="font-body-sm text-body-sm text-on-surface font-medium truncate">uBlock Pure (MV3)</div>
+<div class="font-label-sm text-label-sm text-tertiary">Active Â· 384 blocked</div>
+</div>
+<button class="ext-switch w-8 h-4 rounded-full bg-primary-container relative transition-colors" data-active="true">
+<span class="block w-3 h-3 rounded-full bg-on-primary absolute top-0.5 right-0.5 transition-all"></span>
+</button>
+</div>
+<!-- Extension 2 -->
+<div class="flex items-center justify-between p-2 rounded-lg bg-surface-container-lowest/70 border border-outline-variant/60">
+<div class="min-w-0">
+<div class="font-body-sm text-body-sm text-on-surface font-medium truncate">Dark Reader Rust</div>
+<div class="font-label-sm text-label-sm text-tertiary">Active</div>
+</div>
+<button class="ext-switch w-8 h-4 rounded-full bg-primary-container relative transition-colors" data-active="true">
+<span class="block w-3 h-3 rounded-full bg-on-primary absolute top-0.5 right-0.5 transition-all"></span>
+</button>
+</div>
+<!-- Extension 3 -->
+<div class="flex items-center justify-between p-2 rounded-lg bg-surface-container-lowest/70 border border-outline-variant/60">
+<div class="min-w-0">
+<div class="font-body-sm text-body-sm text-on-surface-variant font-medium truncate">React Dev Helper</div>
+<div class="font-label-sm text-label-sm text-on-surface-variant">Paused</div>
+</div>
+<button class="ext-switch w-8 h-4 rounded-full bg-surface-variant relative transition-colors" data-active="false">
+<span class="block w-3 h-3 rounded-full bg-on-surface-variant absolute top-0.5 left-0.5 transition-all"></span>
+</button>
+</div>
+</div>
+<!-- Embedded Extension Popup Action Preview -->
+<div class="mt-space-sm p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/60">
+<div class="flex items-center justify-between mb-1">
+<span class="font-label-sm text-label-sm text-on-surface-variant">uBlock Pure Â· Quick Action</span>
+<span class="font-label-sm text-label-sm text-primary">app.terminos.dev</span>
+</div>
+<div class="flex items-center justify-between text-label-sm font-label-sm text-on-surface">
+<span>Cosmetic Filtering</span>
+<span class="text-tertiary">ENABLED</span>
+</div>
+</div>
+<button class="mt-space-sm w-full py-1.5 px-3 rounded-lg bg-surface-container-high border border-outline-variant text-on-surface font-label-md text-label-md hover:bg-surface-variant transition-all active:scale-95 flex items-center justify-center gap-1.5">
+<span class="material-symbols-outlined" data-icon="folder_open" style="font-size: 14px;">folder_open</span>
+<span>Load Unpacked MV3...</span>
+</button>
+</aside>
+</main>
+<!-- 3. RIGHT SPLIT-PANE INSPECT MODE (browser-devtools, 380px) -->
+<aside class="w-[380px] shrink-0 bg-surface-container-low border-l border-outline-variant flex flex-col h-full" id="devtools-panel">
+<!-- DevTools Tab Header -->
+<div class="flex items-center border-b border-outline-variant bg-surface-container-lowest px-space-xs h-8 shrink-0">
+<button class="devtools-tab h-full px-2.5 font-label-sm text-label-sm border-b-2 border-primary text-primary font-semibold transition-all" data-tab="dom">
+          DOM &amp; Taffy Layout
+        </button>
+<button class="devtools-tab h-full px-2.5 font-label-sm text-label-sm border-b-2 border-transparent text-on-surface-variant hover:text-on-surface transition-all" data-tab="console">
+          Boa Console
+        </button>
+<button class="devtools-tab h-full px-2.5 font-label-sm text-label-sm border-b-2 border-transparent text-on-surface-variant hover:text-on-surface transition-all" data-tab="net">
+          Net &amp; RAM
+        </button>
+</div>
+<!-- DevTools Tab Content -->
+<div class="flex-1 overflow-auto p-space-md font-label-md text-label-md">
+<!-- TAB 1: DOM & Taffy Layout -->
+<div class="devtools-pane space-y-space-md" id="tab-dom">
+<div class="text-label-sm font-label-sm text-on-surface-variant uppercase tracking-wider">Arena-Allocated DOM Tree</div>
+<div class="bg-surface-container-lowest border border-outline-variant rounded-lg p-space-sm space-y-1 text-label-sm font-label-sm">
+<div class="text-on-surface-variant">&lt;html <span class="text-primary">[n0v1]</span>&gt;</div>
+<div class="pl-3 text-on-surface-variant">&lt;body <span class="text-primary">[n1v1]</span>&gt;</div>
+<div class="pl-6 text-primary bg-primary-container/10 rounded px-1 py-0.5 border border-primary-container/30">
+              &lt;main.auth-card <span class="text-tertiary">[n4v1]</span>&gt;
+            </div>
+<div class="pl-9 text-on-surface">&lt;form#login <span class="text-primary">[n5v2]</span>&gt;</div>
+<div class="pl-12 text-on-surface-variant">&lt;input#email <span class="text-outline">[n6v1]</span> /&gt;</div>
+<div class="pl-12 text-on-surface-variant">&lt;input#password <span class="text-outline">[n7v1]</span> /&gt;</div>
+</div>
+<div class="text-label-sm font-label-sm text-on-surface-variant uppercase tracking-wider pt-2">Taffy Flexbox Computed Bounds</div>
+<div class="bg-surface-container-lowest border border-outline-variant rounded-lg p-space-sm space-y-1.5 text-label-sm font-label-sm">
+<div class="flex justify-between">
+<span class="text-on-surface-variant">Node</span>
+<span class="text-primary">main.auth-card [n4v1]</span>
+</div>
+<div class="flex justify-between">
+<span class="text-on-surface-variant">Dimensions</span>
+<span class="text-tertiary">380Ã—420px</span>
+</div>
+<div class="flex justify-between">
+<span class="text-on-surface-variant">Display</span>
+<span class="text-on-surface">flex (column)</span>
+</div>
+<div class="flex justify-between">
+<span class="text-on-surface-variant">Padding</span>
+<span class="text-on-surface">24px</span>
+</div>
+</div>
+</div>
+<!-- TAB 2: Boa Console -->
+<div class="devtools-pane hidden space-y-space-sm" id="tab-console">
+<div class="bg-surface-container-lowest border border-outline-variant rounded-lg p-space-sm space-y-2 text-label-sm font-label-sm">
+<div class="text-tertiary">[Boa Tier 0] console.log("Hydrated in 4.2ms")</div>
+<div class="text-on-surface-variant">[Quantum] Biometric Vault listener attached</div>
+<div class="flex items-center gap-1 pt-2 border-t border-outline-variant/60">
+<span class="text-primary font-semibold">&gt;</span>
+<input class="bg-transparent border-0 p-0 text-label-sm font-label-sm text-on-surface w-full focus:ring-0" placeholder="Evaluate JS in Boa..." type="text"/>
+</div>
+</div>
+</div>
+<!-- TAB 3: Net & RAM -->
+<div class="devtools-pane hidden space-y-space-md" id="tab-net">
+<div class="text-label-sm font-label-sm text-on-surface-variant uppercase tracking-wider">Blocked Requests</div>
+<div class="bg-surface-container-lowest border border-outline-variant rounded-lg p-space-sm space-y-1.5 text-label-sm font-label-sm">
+<div class="flex items-center justify-between text-error">
+<span class="truncate pr-2">pagead2.googlesyndication.com</span>
+<span class="shrink-0 font-semibold">BLOCKED</span>
+</div>
+<div class="flex items-center justify-between text-error">
+<span class="truncate pr-2">telemetry.nextjs.org/collect</span>
+<span class="shrink-0 font-semibold">BLOCKED</span>
+</div>
+<div class="flex items-center justify-between text-tertiary">
+<span class="truncate pr-2">app.terminos.dev/api/auth</span>
+<span class="shrink-0">200 OK</span>
+</div>
+</div>
+<div class="text-label-sm font-label-sm text-on-surface-variant uppercase tracking-wider pt-2">Per-Tab Memory Gauge</div>
+<div class="bg-surface-container-lowest border border-outline-variant rounded-lg p-space-sm space-y-2 text-label-sm font-label-sm">
+<div class="flex justify-between">
+<span class="text-on-surface-variant">DOM Arena</span>
+<span class="text-primary">1.8 MB</span>
+</div>
+<div class="flex justify-between">
+<span class="text-on-surface-variant">Boa Heap</span>
+<span class="text-tertiary">3.4 MB</span>
+</div>
+<div class="flex justify-between pt-1.5 border-t border-outline-variant/60 font-semibold">
+<span class="text-on-surface">Total</span>
+<span class="text-primary">18.4 MB</span>
+</div>
+</div>
+</div>
+</div>
+</aside>
+</div>
+<!-- FOOTER (Status Strip from Shared Components JSON) -->
+<footer class="bg-surface-container-lowest dark:bg-surface-container-lowest border-t border-outline-variant dark:border-outline-variant flex justify-between items-center w-full px-space-md py-space-xs shrink-0 z-30">
+<div class="text-label-sm font-label-sm text-primary dark:text-primary">
+      TerminOS v2.4.0-rust â€¢ RAM: 42MB â€¢ Engine: Quantum
+    </div>
+<div class="flex items-center gap-space-md text-label-sm font-label-sm">
+<a class="text-on-surface-variant dark:text-on-surface-variant hover:text-on-surface dark:hover:text-on-surface transition-all active:scale-95" href="#">Telemetry</a>
+<a class="text-primary dark:text-primary font-bold hover:text-on-surface dark:hover:text-on-surface transition-all active:scale-95" href="#">AdBlock: Active</a>
+<a class="text-on-surface-variant dark:text-on-surface-variant hover:text-on-surface dark:hover:text-on-surface transition-all active:scale-95" href="#">Extensions</a>
+</div>
+</footer>
+<script>
+    // DevTools Tab Switching
+    const tabBtns = document.querySelectorAll('.devtools-tab');
+    const tabPanes = document.querySelectorAll('.devtools-pane');
+    tabBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        const target = btn.getAttribute('data-tab');
+        tabBtns.forEach(b => {
+          b.classList.remove('border-primary', 'text-primary', 'font-semibold');
+          b.classList.add('border-transparent', 'text-on-surface-variant');
+        });
+        btn.classList.add('border-primary', 'text-primary', 'font-semibold');
+        btn.classList.remove('border-transparent', 'text-on-surface-variant');
+        tabPanes.forEach(pane => {
+          pane.classList.toggle('hidden', pane.id !== `tab-${target}`);
+        });
+      });
+    });
+
+    // Extensions Pop-Up Toggle
+    const extToggleBtn = document.getElementById('ext-toggle-btn');
+    const extPopup = document.getElementById('extensions-popup');
+    extToggleBtn.addEventListener('click', () => {
+      extPopup.classList.toggle('hidden');
+    });
+
+    // DevTools Panel Toggle
+    const devToolsToggleBtn = document.getElementById('devtools-toggle-btn');
+    const devToolsPanel = document.getElementById('devtools-panel');
+    devToolsToggleBtn.addEventListener('click', () => {
+      devToolsPanel.classList.toggle('hidden');
+    });
+
+    // Biometric Vault Autofill Action
+    const fillSignInBtn = document.getElementById('fill-signin-btn');
+    const emailInput = document.getElementById('email-input');
+    const passwordInput = document.getElementById('password-input');
+    fillSignInBtn.addEventListener('click', () => {
+      emailInput.value = 'user@terminos.dev';
+      passwordInput.value = 'â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢';
+      fillSignInBtn.textContent = 'Signed In âœ“';
+    });
+  </script>
+</body></html>

@@ -1,0 +1,16 @@
+[package]
+name = "browser-dom"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+browser-core = { workspace = true }
+serde = { workspace = true }
+html5ever = { workspace = true }
+markup5ever = { workspace = true }
+web_atoms = { workspace = true }
+cssparser = { workspace = true }
+slotmap = { workspace = true }
+lasso = { workspace = true }
+taffy = { workspace = true }

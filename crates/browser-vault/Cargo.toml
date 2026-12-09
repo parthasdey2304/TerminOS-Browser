@@ -1,0 +1,20 @@
+[package]
+name = "browser-vault"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+browser-core = { workspace = true }
+browser-dom = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+redb = { workspace = true }
+aes-gcm = { workspace = true }
+argon2 = { workspace = true }
+keyring = { workspace = true }
+rand = { workspace = true }
+hex = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62.2", features = ["Security_Credentials_UI"] }

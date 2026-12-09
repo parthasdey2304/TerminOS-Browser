@@ -1,0 +1,11 @@
+[build]
+# Keep all compiled artifacts strictly inside the project directory (never on C:)
+target-dir = "target"
+target = "x86_64-pc-windows-gnu"
+
+[target.x86_64-pc-windows-gnu]
+linker = "C:\\ProgramData\\mingw64\\mingw64\\bin\\gcc.exe"
+ar = "C:\\ProgramData\\mingw64\\mingw64\\bin\\ar.exe"
+
+[net]
+retry = 3

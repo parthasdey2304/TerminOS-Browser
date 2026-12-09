@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>TerminOS Browser</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "inverse-surface": "#e0e2f1",
+            "surface-container": "#1c1f2a",
+            "primary-container": "#22d3ee",
+            "secondary-container": "#6001d1",
+            "surface-container-low": "#181b26",
+            "on-primary-fixed-variant": "#004e5a",
+            "on-error": "#690005",
+            "on-tertiary-fixed": "#00201d",
+            "on-primary-container": "#005763",
+            "surface-container-lowest": "#0a0e18",
+            "error": "#ffb4ab",
+            "on-secondary-fixed-variant": "#5a00c6",
+            "tertiary": "#73f1e4",
+            "surface-variant": "#313440",
+            "on-secondary": "#3f008e",
+            "outline": "#859397",
+            "on-tertiary-container": "#005953",
+            "on-secondary-container": "#c9aeff",
+            "on-background": "#e0e2f1",
+            "outline-variant": "#3c494c",
+            "on-primary-fixed": "#001f25",
+            "tertiary-container": "#53d4c8",
+            "tertiary-fixed": "#79f7ea",
+            "error-container": "#93000a",
+            "primary-fixed": "#a2eeff",
+            "primary": "#8aebff",
+            "on-primary": "#00363e",
+            "inverse-primary": "#006877",
+            "surface-container-high": "#262a35",
+            "on-error-container": "#ffdad6",
+            "on-tertiary-fixed-variant": "#00504a",
+            "background": "#10131d",
+            "surface-dim": "#10131d",
+            "on-tertiary": "#003733",
+            "surface-bright": "#363944",
+            "on-surface": "#e0e2f1",
+            "secondary": "#d2bbff",
+            "surface": "#10131d",
+            "inverse-on-surface": "#2d303b",
+            "secondary-fixed-dim": "#d2bbff",
+            "on-surface-variant": "#bbc9cd",
+            "surface-container-highest": "#313440",
+            "secondary-fixed": "#eaddff",
+            "tertiary-fixed-dim": "#5adace",
+            "surface-tint": "#2fd9f4",
+            "primary-fixed-dim": "#2fd9f4",
+            "on-secondary-fixed": "#25005a"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "space-sm": "0.5rem",
+            "space-lg": "1rem",
+            "space-xs": "0.25rem",
+            "space-xl": "1.5rem",
+            "margin": "1rem",
+            "space-md": "0.75rem",
+            "gutter": "0.75rem"
+          },
+          "fontFamily": {
+            "body-lg": ["Inter"],
+            "body-md": ["Inter"],
+            "headline-lg": ["Inter"],
+            "body-sm": ["Inter"],
+            "headline-sm": ["Inter"],
+            "label-lg": ["Inter"],
+            "label-md": ["JetBrains Mono"],
+            "label-sm": ["JetBrains Mono"],
+            "headline-md": ["Inter"]
+          },
+          "fontSize": {
+            "body-lg": ["15px", { "lineHeight": "22px", "fontWeight": "400" }],
+            "body-md": ["13px", { "lineHeight": "18px", "fontWeight": "400" }],
+            "headline-lg": ["28px", { "lineHeight": "36px", "letterSpacing": "-0.02em", "fontWeight": "600" }],
+            "body-sm": ["12px", { "lineHeight": "16px", "fontWeight": "400" }],
+            "headline-sm": ["16px", { "lineHeight": "22px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+            "label-lg": ["13px", { "lineHeight": "18px", "fontWeight": "500" }],
+            "label-md": ["12px", { "lineHeight": "16px", "fontWeight": "500" }],
+            "label-sm": ["11px", { "lineHeight": "14px", "letterSpacing": "0.02em", "fontWeight": "500" }],
+            "headline-md": ["20px", { "lineHeight": "28px", "letterSpacing": "-0.015em", "fontWeight": "600" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+      user-select: none;
+    }
+    .glass-surface {
+      background: rgba(24, 27, 38, 0.72);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+    }
+    .ambient-glow {
+      box-shadow: 0 0 24px rgba(34, 211, 238, 0.08);
+    }
+    .omnibox-focus:focus-within {
+      border-color: #22d3ee;
+      box-shadow: 0 0 18px rgba(34, 211, 238, 0.14);
+    }
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+  </style>
+</head>
+<body class="bg-surface-container-lowest text-on-surface font-body-md text-body-md h-screen w-screen overflow-hidden flex flex-col select-none">
+<!-- ULTRA-COMPACT SINGLE-LINE FRAMELESS TOP BAR (36px / h-9) -->
+<header class="bg-surface-container-low border-b border-outline-variant flex justify-between items-center w-full px-space-sm h-9 shrink-0 z-30">
+<!-- Left Cluster: Orbital Emblem, Nav Controls & Inline Compact Tab Pills -->
+<div class="flex items-center gap-space-xs min-w-0 flex-1 overflow-x-auto no-scrollbar">
+<!-- TerminOS Orbital Emblem -->
+<div class="flex items-center justify-center w-6 h-6 rounded-full bg-surface-container border border-outline-variant/60 shrink-0 mr-space-xs" title="TerminOS">
+<span class="material-symbols-outlined text-primary text-[16px]">orbit</span>
+</div>
+<!-- Back / Forward / Reload -->
+<div class="flex items-center gap-0.5 shrink-0 mr-space-xs">
+<button class="w-6 h-6 flex items-center justify-center rounded-lg text-on-surface-variant hover:bg-surface-variant hover:text-on-surface active:scale-95 transition-all duration-150" title="Back">
+<span class="material-symbols-outlined text-[15px]">arrow_back</span>
+</button>
+<button class="w-6 h-6 flex items-center justify-center rounded-lg text-on-surface-variant/50 hover:bg-surface-variant hover:text-on-surface active:scale-95 transition-all duration-150" title="Forward">
+<span class="material-symbols-outlined text-[15px]">arrow_forward</span>
+</button>
+<button class="w-6 h-6 flex items-center justify-center rounded-lg text-on-surface-variant hover:bg-surface-variant hover:text-on-surface active:scale-95 transition-all duration-150" title="Reload">
+<span class="material-symbols-outlined text-[15px]">refresh</span>
+</button>
+</div>
+<!-- Inline Compact Tab Pills -->
+<nav class="flex items-center gap-space-xs h-9" id="tab-strip">
+<!-- Active Tab -->
+<button class="tab-pill h-7 px-space-sm rounded-t-lg bg-surface-container-lowest border-b-2 border-primary text-primary font-label-sm text-label-sm font-bold flex items-center gap-1.5 shrink-0 transition-all duration-150" data-tab="home">
+<span class="w-1.5 h-1.5 rounded-full bg-primary-container"></span>
+<span>TerminOS Home Â· 12 MB</span>
+</button>
+<!-- Inactive Tab 1 -->
+<button class="tab-pill h-7 px-space-sm rounded-lg text-on-surface-variant hover:bg-surface-variant hover:text-on-surface font-label-sm text-label-sm flex items-center gap-1.5 shrink-0 transition-all duration-150" data-tab="nextjs">
+<span>Next.js Docs Â· 18 MB</span>
+</button>
+<!-- Inactive Tab 2 -->
+<button class="tab-pill h-7 px-space-sm rounded-lg text-on-surface-variant hover:bg-surface-variant hover:text-on-surface font-label-sm text-label-sm flex items-center gap-1.5 shrink-0 transition-all duration-150" data-tab="youtube">
+<span>YouTube Â· 21 MB Â· Shield</span>
+</button>
+<!-- Hibernated Tab -->
+<button class="tab-pill h-7 px-space-sm rounded-lg text-on-surface-variant/50 hover:bg-surface-variant hover:text-on-surface font-label-sm text-label-sm flex items-center gap-1.5 shrink-0 transition-all duration-150" data-tab="github">
+<span>GitHub Â· ðŸ’¤ 0 MB</span>
+</button>
+<!-- New Tab "+" -->
+<button class="w-6 h-6 flex items-center justify-center rounded-lg text-on-surface-variant hover:bg-surface-variant hover:text-on-surface active:scale-95 transition-all duration-150 shrink-0" title="New Tab">
+<span class="material-symbols-outlined text-[16px]">add</span>
+</button>
+</nav>
+</div>
+<!-- Center Omnibox -->
+<div class="hidden lg:flex items-center justify-center flex-1 max-w-md mx-space-sm">
+<div class="omnibox-focus w-full h-7 bg-surface-container-lowest/90 border border-outline-variant rounded-full px-space-sm flex items-center justify-between gap-space-xs transition-all duration-150">
+<div class="flex items-center gap-1.5 min-w-0 flex-1">
+<span class="material-symbols-outlined text-primary text-[14px] shrink-0">lock</span>
+<input aria-label="Omnibox" class="bg-transparent border-none p-0 text-on-surface font-body-sm text-body-sm w-full focus:ring-0 focus:outline-none truncate" type="text" value="terminos://home â€” Ask AI or enter URL"/>
+</div>
+<div class="flex items-center gap-space-xs shrink-0">
+<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-tertiary/10 text-tertiary font-label-sm text-label-sm">
+<span class="material-symbols-outlined text-[12px]" style="font-variation-settings: 'FILL' 1;">shield</span>
+<span>348 blocked</span>
+</span>
+<button class="text-on-surface-variant hover:text-primary transition-colors flex items-center" title="Bookmark">
+<span class="material-symbols-outlined text-[14px]">star</span>
+</button>
+</div>
+</div>
+</div>
+<!-- Right Cluster: Vault, Profile, Extensions, DevTools, Window Controls -->
+<div class="flex items-center gap-space-xs shrink-0">
+<button class="w-6 h-6 flex items-center justify-center rounded-lg text-on-surface-variant hover:bg-surface-variant hover:text-primary active:scale-95 transition-all duration-150" title="Biometric Fingerprint Vault">
+<span class="material-symbols-outlined text-[16px]">fingerprint</span>
+</button>
+<button class="h-6 px-1.5 rounded-full bg-surface-container border border-outline-variant text-primary font-label-sm text-label-sm hover:bg-surface-variant active:scale-95 transition-all duration-150" title="Profile">
+        PV
+      </button>
+<button class="w-6 h-6 flex items-center justify-center rounded-lg text-on-surface-variant hover:bg-surface-variant hover:text-on-surface active:scale-95 transition-all duration-150" title="Extensions">
+<span class="material-symbols-outlined text-[16px]">extension</span>
+</button>
+<button class="w-6 h-6 flex items-center justify-center rounded-lg text-on-surface-variant hover:bg-surface-variant hover:text-primary active:scale-95 transition-all duration-150" title="DevTools">
+<span class="material-symbols-outlined text-[16px]">code</span>
+</button>
+<div class="h-3.5 w-px bg-outline-variant mx-0.5"></div>
+<!-- Frameless Window Controls -->
+<div class="flex items-center gap-0.5">
+<button class="w-6 h-6 flex items-center justify-center rounded-lg text-on-surface-variant hover:bg-surface-variant hover:text-on-surface active:scale-95 transition-all duration-150" title="Minimize">
+<span class="material-symbols-outlined text-[15px]">minimize</span>
+</button>
+<button class="w-6 h-6 flex items-center justify-center rounded-lg text-on-surface-variant hover:bg-surface-variant hover:text-on-surface active:scale-95 transition-all duration-150" title="Maximize">
+<span class="material-symbols-outlined text-[14px]">crop_square</span>
+</button>
+<button class="w-6 h-6 flex items-center justify-center rounded-lg text-on-surface-variant hover:bg-error-container hover:text-on-error-container active:scale-95 transition-all duration-150" title="Close">
+<span class="material-symbols-outlined text-[15px]">close</span>
+</button>
+</div>
+</div>
+</header>
+<!-- MAIN BROWSER VIEWPORT â€” COMET-STYLE THREE.JS AI START PAGE -->
+<main class="relative flex-1 w-full bg-surface-container-lowest overflow-y-auto flex flex-col items-center justify-center px-space-lg py-space-lg">
+<!-- Subtle Cosmic Radial Glow -->
+<div class="pointer-events-none absolute inset-0 overflow-hidden">
+<div class="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[540px] h-[540px] rounded-full bg-primary-container/5 blur-3xl"></div>
+</div>
+<div class="relative z-10 w-full max-w-4xl mx-auto flex flex-col items-center text-center">
+<!-- Centerpiece Luminous Three.js 3D Orbital Quantum Sphere -->
+<div class="relative flex items-center justify-center mb-space-xs">
+<!-- STITCH_THREEJS_START:ANIMATION_1 class="w-72 h-72 mx-auto bg-transparent" -->
+<div class="w-72 h-72 mx-auto bg-transparent" style="display:block;">
+<script src="https://ajax.googleapis.com/ajax/libs/threejs/r125/three.min.js"></script>
+<div id="threejs-container-ANIMATION_1" style="width:100%;height:100%"></div>
+<script>
+(function() {
+  const container = document.getElementById('threejs-container-ANIMATION_1');
+  const devicePixelRatio = window.devicePixelRatio || 1;
+  const width = container.clientWidth || window.innerWidth;
+const height = container.clientHeight || window.innerHeight;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 1000);
+camera.position.z = 5.2;
+
+const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+renderer.setSize(width, height);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+container.appendChild(renderer.domElement);
+
+const group = new THREE.Group();
+scene.add(group);
+
+// Particle Quantum Sphere (Cyan #22d3ee & Electric Teal #4fd1c5)
+const particleCount = 1400;
+const positions = new Float32Array(particleCount * 3);
+const colors = new Float32Array(particleCount * 3);
+const cyan = new THREE.Color(0x22d3ee);
+const teal = new THREE.Color(0x4fd1c5);
+
+const goldenRatio = (1 + Math.sqrt(5)) / 2;
+const radius = 1.25;
+
+for (let i = 0; i < particleCount; i++) {
+  const theta = 2 * Math.PI * i / goldenRatio;
+  const phi = Math.acos(1 - 2 * (i + 0.5) / particleCount);
+  const r = radius + (Math.random() - 0.5) * 0.08;
+
+  positions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+  positions[i * 3 + 1] = r * Math.sin(phi) * Math.sin(theta);
+  positions[i * 3 + 2] = r * Math.cos(phi);
+
+  const mixed = cyan.clone().lerp(teal, Math.random());
+  colors[i * 3] = mixed.r;
+  colors[i * 3 + 1] = mixed.g;
+  colors[i * 3 + 2] = mixed.b;
+}
+
+const particleGeo = new THREE.BufferGeometry();
+particleGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+particleGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+const particleMat = new THREE.PointsMaterial({
+  size: 0.032,
+  vertexColors: true,
+  transparent: true,
+  opacity: 0.9,
+  blending: THREE.AdditiveBlending
+});
+
+const particleSphere = new THREE.Points(particleGeo, particleMat);
+group.add(particleSphere);
+
+// Inner subtle core glow
+const coreGeo = new THREE.SphereGeometry(0.85, 32, 32);
+const coreMat = new THREE.MeshPhongMaterial({
+  color: 0x0b101b,
+  emissive: 0x164e63,
+  emissiveIntensity: 0.55,
+  transparent: true,
+  opacity: 0.65,
+  shininess: 90
+});
+const coreMesh = new THREE.Mesh(coreGeo, coreMat);
+group.add(coreMesh);
+
+// Tilted Translucent Glassmorphic Orbital Rings
+const ring1Geo = new THREE.TorusGeometry(1.75, 0.022, 16, 120);
+const ring1Mat = new THREE.MeshPhongMaterial({
+  color: 0x22d3ee,
+  emissive: 0x7c3aed,
+  emissiveIntensity: 0.45,
+  specular: 0xf59e0b,
+  shininess: 120,
+  transparent: true,
+  opacity: 0.45
+});
+const ring1 = new THREE.Mesh(ring1Geo, ring1Mat);
+ring1.rotation.x = Math.PI * 0.38;
+ring1.rotation.y = Math.PI * 0.15;
+group.add(ring1);
+
+const ring2Geo = new THREE.TorusGeometry(2.05, 0.015, 16, 120);
+const ring2Mat = new THREE.MeshPhongMaterial({
+  color: 0x7c3aed,
+  emissive: 0x22d3ee,
+  emissiveIntensity: 0.3,
+  specular: 0x4fd1c5,
+  shininess: 100,
+  transparent: true,
+  opacity: 0.35
+});
+const ring2 = new THREE.Mesh(ring2Geo, ring2Mat);
+ring2.rotation.x = -Math.PI * 0.32;
+ring2.rotation.y = Math.PI * 0.28;
+group.add(ring2);
+
+const ring3Geo = new THREE.TorusGeometry(2.3, 0.01, 16, 120);
+const ring3Mat = new THREE.MeshPhongMaterial({
+  color: 0xf59e0b,
+  emissive: 0x7c3aed,
+  emissiveIntensity: 0.25,
+  transparent: true,
+  opacity: 0.25
+});
+const ring3 = new THREE.Mesh(ring3Geo, ring3Mat);
+ring3.rotation.x = Math.PI * 0.15;
+ring3.rotation.y = -Math.PI * 0.42;
+group.add(ring3);
+
+// Lighting
+const ambientLight = new THREE.AmbientLight(0x1e293b, 1.5);
+scene.add(ambientLight);
+
+const cyanLight = new THREE.PointLight(0x22d3ee, 2.2, 15);
+cyanLight.position.set(3, 2, 4);
+scene.add(cyanLight);
+
+const violetLight = new THREE.PointLight(0x7c3aed, 1.8, 15);
+violetLight.position.set(-3, -2, 3);
+scene.add(violetLight);
+
+const amberLight = new THREE.PointLight(0xf59e0b, 1.0, 12);
+amberLight.position.set(2, -3, 2);
+scene.add(amberLight);
+
+let mouseX = 0;
+let mouseY = 0;
+const onMouseMove = (e) => {
+  mouseX = (e.clientX / window.innerWidth - 0.5) * 0.4;
+  mouseY = (e.clientY / window.innerHeight - 0.5) * 0.4;
+};
+window.addEventListener('mousemove', onMouseMove);
+
+const onResize = () => {
+  const w = container.clientWidth || window.innerWidth;
+  const h = container.clientHeight || window.innerHeight;
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+};
+window.addEventListener('resize', onResize);
+
+let animId;
+const animate = () => {
+  animId = requestAnimationFrame(animate);
+  particleSphere.rotation.y += 0.0025;
+  particleSphere.rotation.x += 0.0008;
+  ring1.rotation.z += 0.003;
+  ring2.rotation.z -= 0.0022;
+  ring3.rotation.z += 0.0015;
+
+  group.rotation.y += (mouseX - group.rotation.y) * 0.05;
+  group.rotation.x += (mouseY - group.rotation.x) * 0.05;
+
+  renderer.render(scene, camera);
+};
+animate();
+
+})();
+</script>
+</div>
+<!-- STITCH_THREEJS_END:ANIMATION_1 -->
+</div>
+<!-- Wordmark & Engine Subtitle -->
+<h1 class="font-headline-lg text-headline-lg text-on-surface tracking-tight">
+        TerminOS Browser
+      </h1>
+<p class="font-label-md text-label-md text-on-surface-variant mt-space-xs mb-space-xl">
+        Pure Rust Engine Â· Zero-Copy DOM Â· Boa Bytecode
+      </p>
+<!-- Floating Glassmorphic AI & Web Prompt Bar -->
+<div class="w-full max-w-2xl glass-surface border border-outline-variant rounded-xl p-space-sm ambient-glow omnibox-focus transition-all duration-200">
+<div class="flex items-center gap-space-sm px-space-sm py-space-xs">
+<span class="material-symbols-outlined text-primary text-[20px]">auto_awesome</span>
+<input class="w-full bg-transparent border-none p-0 text-on-surface placeholder:text-on-surface-variant/60 font-body-lg text-body-lg focus:ring-0 focus:outline-none" id="ai-prompt-input" placeholder="Ask anything or enter a URL..." type="text"/>
+<button class="h-8 px-space-md rounded-lg bg-primary-container text-on-primary-container font-label-lg text-label-lg font-semibold flex items-center gap-1.5 hover:brightness-110 active:scale-95 transition-all duration-150 shrink-0">
+<span>Run</span>
+<span class="material-symbols-outlined text-[16px]">arrow_forward</span>
+</button>
+</div>
+<!-- Quick Action Pills -->
+<div class="flex flex-wrap items-center justify-center gap-space-xs pt-space-sm mt-space-xs border-t border-outline-variant/50">
+<button class="quick-pill px-space-sm py-1 rounded-full bg-surface-container-high/70 border border-outline-variant/60 text-on-surface-variant hover:text-primary hover:border-primary/50 font-label-sm text-label-sm flex items-center gap-1 transition-all duration-150">
+<span class="material-symbols-outlined text-[13px] text-primary">bolt</span>
+<span>Fast Web</span>
+</button>
+<button class="quick-pill px-space-sm py-1 rounded-full bg-surface-container-high/70 border border-outline-variant/60 text-on-surface-variant hover:text-tertiary hover:border-tertiary/50 font-label-sm text-label-sm flex items-center gap-1 transition-all duration-150">
+<span class="material-symbols-outlined text-[13px] text-tertiary">shield</span>
+<span>Ad-Free Video</span>
+</button>
+<button class="quick-pill px-space-sm py-1 rounded-full bg-surface-container-high/70 border border-outline-variant/60 text-on-surface-variant hover:text-primary hover:border-primary/50 font-label-sm text-label-sm flex items-center gap-1 transition-all duration-150">
+<span class="material-symbols-outlined text-[13px] text-primary">memory</span>
+<span>Hibernation Manager</span>
+</button>
+<button class="quick-pill px-space-sm py-1 rounded-full bg-surface-container-high/70 border border-outline-variant/60 text-on-surface-variant hover:text-secondary hover:border-secondary/50 font-label-sm text-label-sm flex items-center gap-1 transition-all duration-150">
+<span class="material-symbols-outlined text-[13px] text-secondary">fingerprint</span>
+<span>Vault Autofill</span>
+</button>
+</div>
+</div>
+<!-- 5 Sleek Dark Glass Quick-Launch Cards -->
+<div class="w-full max-w-3xl grid grid-cols-2 sm:grid-cols-5 gap-gutter mt-space-xl">
+<a class="glass-surface border border-outline-variant rounded-xl p-space-md flex flex-col items-center gap-space-xs hover:border-primary/60 hover:bg-surface-container-high/60 active:scale-95 transition-all duration-150 group" href="#">
+<div class="w-9 h-9 rounded-lg bg-surface-container flex items-center justify-center border border-outline-variant/60 group-hover:border-primary/40">
+<span class="material-symbols-outlined text-tertiary text-[20px]">play_circle</span>
+</div>
+<span class="font-label-lg text-label-lg text-on-surface group-hover:text-primary transition-colors">YouTube Ad-Free</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">Shield Active</span>
+</a>
+<a class="glass-surface border border-outline-variant rounded-xl p-space-md flex flex-col items-center gap-space-xs hover:border-primary/60 hover:bg-surface-container-high/60 active:scale-95 transition-all duration-150 group" href="#">
+<div class="w-9 h-9 rounded-lg bg-surface-container flex items-center justify-center border border-outline-variant/60 group-hover:border-primary/40">
+<span class="material-symbols-outlined text-primary text-[20px]">terminal</span>
+</div>
+<span class="font-label-lg text-label-lg text-on-surface group-hover:text-primary transition-colors">GitHub</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">ðŸ’¤ 0 MB</span>
+</a>
+<a class="glass-surface border border-outline-variant rounded-xl p-space-md flex flex-col items-center gap-space-xs hover:border-primary/60 hover:bg-surface-container-high/60 active:scale-95 transition-all duration-150 group" href="#">
+<div class="w-9 h-9 rounded-lg bg-surface-container flex items-center justify-center border border-outline-variant/60 group-hover:border-primary/40">
+<span class="material-symbols-outlined text-primary text-[20px]">deployed_code</span>
+</div>
+<span class="font-label-lg text-label-lg text-on-surface group-hover:text-primary transition-colors">Next.js App</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">18 MB</span>
+</a>
+<a class="glass-surface border border-outline-variant rounded-xl p-space-md flex flex-col items-center gap-space-xs hover:border-primary/60 hover:bg-surface-container-high/60 active:scale-95 transition-all duration-150 group" href="#">
+<div class="w-9 h-9 rounded-lg bg-surface-container flex items-center justify-center border border-outline-variant/60 group-hover:border-primary/40">
+<span class="material-symbols-outlined text-secondary text-[20px]">package_2</span>
+</div>
+<span class="font-label-lg text-label-lg text-on-surface group-hover:text-primary transition-colors">Rust Crates</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">crates.io</span>
+</a>
+<a class="glass-surface border border-outline-variant rounded-xl p-space-md flex flex-col items-center gap-space-xs hover:border-primary/60 hover:bg-surface-container-high/60 active:scale-95 transition-all duration-150 group col-span-2 sm:col-span-1" href="#">
+<div class="w-9 h-9 rounded-lg bg-surface-container flex items-center justify-center border border-outline-variant/60 group-hover:border-primary/40">
+<span class="material-symbols-outlined text-tertiary text-[20px]">dns</span>
+</div>
+<span class="font-label-lg text-label-lg text-on-surface group-hover:text-primary transition-colors">Localhost</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">:3000</span>
+</a>
+</div>
+</div>
+</main>
+<!-- SUBTLE BOTTOM STATUS STRIP -->
+<footer class="bg-surface-container-lowest border-t border-outline-variant flex justify-between items-center w-full px-space-md py-space-xs shrink-0 z-30">
+<div class="font-label-sm text-label-sm text-on-surface-variant truncate">
+      28 Tabs Open Â· <span class="text-primary">51.4 MB Total RAM</span> Â· 24 Hibernated (0.0 MB) Â· <span class="text-tertiary">EasyList + EasyPrivacy Active</span> Â· Windows Hello Ready
+    </div>
+<div class="hidden sm:flex items-center gap-space-md shrink-0 font-label-sm text-label-sm text-on-surface-variant">
+<a class="hover:text-on-surface transition-colors" href="#">Telemetry</a>
+<a class="text-tertiary hover:text-on-surface transition-colors" href="#">AdBlock: Active</a>
+<a class="hover:text-on-surface transition-colors" href="#">Extensions</a>
+</div>
+</footer>
+<script>
+    const tabPills = document.querySelectorAll('.tab-pill');
+    tabPills.forEach((pill) => {
+      pill.addEventListener('click', () => {
+        tabPills.forEach((p) => {
+          p.classList.remove('bg-surface-container-lowest', 'border-b-2', 'border-primary', 'text-primary', 'font-bold', 'rounded-t-lg');
+          p.classList.add('text-on-surface-variant', 'rounded-lg');
+        });
+        pill.classList.remove('text-on-surface-variant', 'rounded-lg');
+        pill.classList.add('bg-surface-container-lowest', 'border-b-2', 'border-primary', 'text-primary', 'font-bold', 'rounded-t-lg');
+      });
+    });
+
+    const quickPills = document.querySelectorAll('.quick-pill');
+    const promptInput = document.getElementById('ai-prompt-input');
+    quickPills.forEach((pill) => {
+      pill.addEventListener('click', () => {
+        const label = pill.querySelector('span:last-child').textContent;
+        promptInput.value = `/${label.toLowerCase().replace(/\s+/g, '-')} `;
+        promptInput.focus();
+      });
+    });
+  </script>
+</body></html>

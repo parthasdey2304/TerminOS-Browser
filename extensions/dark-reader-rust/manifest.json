@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "Dark Reader Rust",
+  "version": "2.1.0",
+  "description": "Adaptive cosmic obsidian theme injection for bright HTML documents.",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": ["https://*/*", "http://*/*"],
+  "action": {
+    "default_title": "Dark Reader Rust",
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "run_at": "document_end"
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+/target/
+/data/
+/TerminOS-Browser-Installed/
+/Launch-TerminOS-Browser.cmd
+*.redb
+*.key
+*.salt

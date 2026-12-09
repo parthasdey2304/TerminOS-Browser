@@ -1,0 +1,75 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/browser-core",
+    "crates/browser-net",
+    "crates/browser-dom",
+    "crates/browser-js",
+    "crates/browser-tabs",
+    "crates/browser-vault",
+    "crates/browser-devtools",
+    "crates/browser-extensions",
+    "crates/browser-ui",
+    "crates/terminos-browser",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+# Core & Async
+tokio = { version = "1.49", features = ["full"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0.21"
+url = "2.5.9"
+sysinfo = "0.40.5"
+
+# Parsing & Arena DOM (Phase 3)
+html5ever = "0.40.1"
+markup5ever = "0.40.0"
+web_atoms = "0.3.0"
+cssparser = "0.38.0"
+slotmap = { version = "1.1.1", features = ["serde"] }
+lasso = { version = "0.7.3", features = ["multi-threaded"] }
+taffy = "0.16.1"
+
+# JS Engine (Phase 4)
+boa_engine = "0.22.0"
+
+# Network, AdBlock & Disk Storage (Phase 2)
+reqwest = { version = "0.13.5", default-features = false, features = ["native-tls", "charset", "http2", "gzip", "deflate", "cookies", "json"] }
+adblock = { version = "0.13.6", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling"] }
+redb = "5.0.1"
+
+# Security, Vault & Biometrics (Phase 5)
+aes-gcm = "0.11.1"
+argon2 = "0.6.0"
+keyring = "4.2.0"
+sha2 = "0.10"
+rand = "0.9"
+hex = "0.4"
+
+# UI & Rendering (Phase 1+)
+eframe = { version = "0.38.0", default-features = false, features = ["default_fonts", "wgpu", "accesskit", "clipboard"] }
+egui = "0.38.0"
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
+
+# Internal workspace crates
+browser-core = { path = "crates/browser-core" }
+browser-net = { path = "crates/browser-net" }
+browser-dom = { path = "crates/browser-dom" }
+browser-js = { path = "crates/browser-js" }
+browser-tabs = { path = "crates/browser-tabs" }
+browser-vault = { path = "crates/browser-vault" }
+browser-devtools = { path = "crates/browser-devtools" }
+browser-extensions = { path = "crates/browser-extensions" }
+browser-ui = { path = "crates/browser-ui" }
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = true
