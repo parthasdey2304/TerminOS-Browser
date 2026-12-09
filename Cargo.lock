@@ -891,6 +891,7 @@ dependencies = [
  "image",
  "serde",
  "serde_json",
+ "slotmap",
  "tokio",
  "url",
 ]

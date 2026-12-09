@@ -5,8 +5,10 @@ pub mod css;
 pub mod layout;
 
 pub use arena::{DomArena, DomNode, ElementData, NodeKind};
-pub use css::{ComputedStyle, CssDisplay, CssFlexDirection, RgbaColor, Stylesheet};
-pub use layout::{compute_layout, compute_layout_with_theme, LayoutBox, LayoutEngineResult, PaintKind};
+pub use css::{BoxEdges, ComputedStyle, CssDisplay, CssFlexDirection, RgbaColor, Stylesheet};
+pub use layout::{
+    compute_layout, compute_layout_with_theme, LayoutBox, LayoutEngineResult, PaintKind,
+};
 
 use browser_core::TabMemoryFootprint;
 use serde::{Deserialize, Serialize};
@@ -46,6 +48,13 @@ pub struct DetectedLoginForm {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HiddenFormInput {
+    pub form_key: Option<String>,
+    pub name: String,
+    pub value: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TerminalLink {
     pub index: usize,
     pub text: String,
@@ -80,6 +89,7 @@ pub struct DomDocument {
     pub script_urls: Vec<String>,
     pub image_urls: Vec<String>,
     pub layout_boxes: Vec<LayoutBox>,
+    pub hidden_form_inputs: Vec<HiddenFormInput>,
     pub inspector_summaries: Vec<DomNodeSummary>,
     pub cached_login_forms: Vec<DetectedLoginForm>,
     pub layout_tree_bytes: usize,
@@ -101,6 +111,7 @@ impl DomDocument {
             script_urls: Vec::new(),
             image_urls: Vec::new(),
             layout_boxes: Vec::new(),
+            hidden_form_inputs: Vec::new(),
             inspector_summaries: Vec::new(),
             cached_login_forms: Vec::new(),
             layout_tree_bytes: 0,
@@ -139,6 +150,7 @@ impl DomDocument {
             script_urls,
             image_urls,
             layout_boxes: Vec::new(),
+            hidden_form_inputs: Vec::new(),
             inspector_summaries: Vec::new(),
             cached_login_forms: Vec::new(),
             layout_tree_bytes: 0,
@@ -168,6 +180,7 @@ impl DomDocument {
         let dark = self.url.starts_with("terminos://");
         let res = compute_layout_with_theme(&self.arena, &self.stylesheets, viewport_width, dark);
         self.layout_boxes = res.boxes;
+        self.hidden_form_inputs = res.hidden_inputs;
         self.inspector_summaries = res.summaries;
         self.layout_tree_bytes = res.layout_tree_bytes;
         self.page_background = res.page_background;
@@ -215,7 +228,7 @@ impl DomDocument {
                         value: value.clone(),
                     });
                 }
-                PaintKind::Button { label } => {
+                PaintKind::Button { label, .. } => {
                     let l = label.trim();
                     if !l.is_empty() {
                         buttons.push(l.to_string());
@@ -226,7 +239,7 @@ impl DomDocument {
                         text_lines.push(format!("[img: {}]", alt.trim()));
                     }
                 }
-                PaintKind::Container => {}
+                PaintKind::Container | PaintKind::Svg { .. } => {}
             }
         }
 
@@ -285,7 +298,10 @@ impl DomDocument {
                 .to_ascii_lowercase();
             if ty == "password" && password_node.is_none() {
                 *password_node = Some(key);
-            } else if (ty == "email" || ty == "text") && username_node.is_none() {
+            } else if (ty == "email" || ty == "text")
+                && self.arena.attr(key, "hidden").is_none()
+                && username_node.is_none()
+            {
                 *username_node = Some(key);
             }
         }
@@ -347,11 +363,13 @@ mod tests {
               </nav>
             </header>
             <main class="auth-card" id="card">
+              <svg width="48" height="48" viewBox="0 0 24 24"><path d="M12 0L24 24H0Z" /></svg>
               <h1>Sign in to TerminOS</h1>
-              <form id="login" action="/auth">
-                <input id="email" type="email" placeholder="name@company.dev" />
-                <input id="password" type="password" placeholder="Password" />
-                <button class="btn"><span>Sign In</span></button>
+              <form id="login" action="/auth" method="post">
+                <input type="hidden" name="csrf" value="tok123" />
+                <input id="email" name="login" type="email" placeholder="name@company.dev" />
+                <input id="password" name="password" type="password" placeholder="Password" />
+                <input type="submit" name="commit" value="Sign in" class="btn-primary" />
               </form>
             </main>
           </body>
@@ -364,6 +382,12 @@ mod tests {
         assert!(doc.arena.query_selector("main.auth-card").is_some());
         assert!(doc.arena.get_element_by_id("login").is_some());
 
+        // Hidden input omitted from visual inputs while preserved for form submission!
+        assert_eq!(doc.hidden_form_inputs.len(), 1);
+        assert_eq!(doc.hidden_form_inputs[0].name, "csrf");
+        assert_eq!(doc.hidden_form_inputs[0].value, "tok123");
+        assert!(doc.layout_boxes.iter().any(|b| matches!(b.kind, PaintKind::Svg { ref paths, .. } if !paths.is_empty())));
+
         let card_summary = doc
             .inspector_summaries
             .iter()
@@ -373,10 +397,11 @@ mod tests {
         assert!(card_summary.bounds.height > 100.0);
         assert_eq!(card_summary.display, "flex (column)");
 
-        // Nested <a><span>Features</span></a> detected as Link, button <span>Sign In</span> detected as Button
+        // Submit <input type="submit" value="Sign in"> classified as submit Button, NOT text input
         let snap = doc.to_terminal_snapshot();
+        assert_eq!(snap.inputs.len(), 2);
         assert!(snap.links.iter().any(|l| l.text == "Features" && l.href == "/features"));
-        assert!(snap.buttons.iter().any(|b| b == "Sign In"));
+        assert!(snap.buttons.iter().any(|b| b == "Sign in"));
 
         // Verify login form detection and autofill injection
         let forms = doc.detect_login_forms();

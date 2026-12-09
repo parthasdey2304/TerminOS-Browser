@@ -1,5 +1,5 @@
 //! High-speed indexed CSS parser (`cssparser 0.38`), custom property (`var(--*)`) resolver,
-//! and O(1) selector cascade into compact computed styles.
+//! and O(1) selector cascade into 4-sided box model computed styles.
 
 use crate::arena::{DomArena, NodeKind};
 use crate::NodeKey;
@@ -40,6 +40,25 @@ impl RgbaColor {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+pub struct BoxEdges {
+    pub top: f32,
+    pub right: f32,
+    pub bottom: f32,
+    pub left: f32,
+}
+
+impl BoxEdges {
+    pub const fn all(v: f32) -> Self {
+        Self {
+            top: v,
+            right: v,
+            bottom: v,
+            left: v,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ComputedStyle {
     pub display: CssDisplay,
@@ -49,12 +68,13 @@ pub struct ComputedStyle {
     pub space_between: bool,
     pub center_text: bool,
     pub bold: bool,
+    pub explicit_flex_dir: bool,
     pub width_px: Option<f32>,
+    pub width_pct: Option<f32>,
     pub max_width_px: Option<f32>,
     pub height_px: Option<f32>,
-    pub padding_px: f32,
-    pub margin_top_px: f32,
-    pub margin_bottom_px: f32,
+    pub padding: BoxEdges,
+    pub margin: BoxEdges,
     pub margin_auto_x: bool,
     pub gap_px: f32,
     pub font_size_px: f32,
@@ -62,6 +82,7 @@ pub struct ComputedStyle {
     pub background: Option<RgbaColor>,
     pub border_color: Option<RgbaColor>,
     pub color: RgbaColor,
+    pub is_link_button: bool,
 }
 
 impl Default for ComputedStyle {
@@ -74,12 +95,13 @@ impl Default for ComputedStyle {
             space_between: false,
             center_text: false,
             bold: false,
+            explicit_flex_dir: false,
             width_px: None,
+            width_pct: None,
             max_width_px: None,
             height_px: None,
-            padding_px: 0.0,
-            margin_top_px: 0.0,
-            margin_bottom_px: 0.0,
+            padding: BoxEdges::default(),
+            margin: BoxEdges::default(),
             margin_auto_x: false,
             gap_px: 6.0,
             font_size_px: 14.0,
@@ -87,6 +109,7 @@ impl Default for ComputedStyle {
             background: None,
             border_color: None,
             color: RgbaColor::new(31, 35, 40, 255),
+            is_link_button: false,
         }
     }
 }
@@ -112,7 +135,6 @@ impl Stylesheet {
     /// Parses CSS bytes/text using `cssparser` into structured selector + declaration rules.
     pub fn parse(css_text: &str) -> Self {
         let mut rules = Vec::with_capacity(256);
-        // Bound oversized minified vendor CSS to ~768 KB for fast, low-memory parsing
         let bounded = if css_text.len() > 768 * 1024 {
             let mut end = 768 * 1024;
             while end > 0 && !css_text.is_char_boundary(end) {
@@ -128,7 +150,7 @@ impl Stylesheet {
     }
 }
 
-/// Indexed selector buckets + resolved CSS custom properties (`--*`) for O(1) lookup per node.
+/// Indexed selector buckets + resolved light/dark CSS custom properties (`--*`) for O(1) lookup.
 pub struct IndexedStylesheet<'a> {
     by_id: HashMap<String, Vec<(usize, &'a CssRule)>>,
     by_class: HashMap<String, Vec<(usize, &'a CssRule)>>,
@@ -150,13 +172,15 @@ impl<'a> IndexedStylesheet<'a> {
         let mut order = 0usize;
         for sheet in sheets {
             for rule in &sheet.rules {
-                // Record CSS variables from :root, html, body, or global wildcard rules
                 let sel_lower = rule.selector.trim();
-                if sel_lower == ":root"
-                    || sel_lower == "html"
-                    || sel_lower == "body"
-                    || sel_lower == "*"
-                    || sel_lower.contains("data-color-mode")
+                let is_dark_scoped = sel_lower.contains("dark") && sel_lower.contains("data-color-mode");
+                if !is_dark_scoped
+                    && (sel_lower == ":root"
+                        || sel_lower == "html"
+                        || sel_lower == "body"
+                        || sel_lower == "*"
+                        || sel_lower.contains("[data-color-mode=\"light\"]")
+                        || sel_lower.contains("[data-color-mode=light]"))
                 {
                     for d in &rule.declarations {
                         if d.property.starts_with("--") {
@@ -165,7 +189,11 @@ impl<'a> IndexedStylesheet<'a> {
                     }
                 }
 
-                // Bucket by rightmost compound selector's primary key (#id -> .class -> tag -> *)
+                // Do not index dark-mode-only rules into light base rendering
+                if is_dark_scoped {
+                    continue;
+                }
+
                 let right = rule
                     .selector
                     .split(|c: char| c.is_whitespace() || c == '>')
@@ -239,6 +267,8 @@ fn parse_stylesheet_rules<'i>(parser: &mut Parser<'i>, rules: &mut Vec<CssRule>,
             let cond = selector_parts.join("").to_ascii_lowercase();
             let should_descend = (kw == "media"
                 && !cond.contains("print")
+                && !cond.contains("prefers-color-scheme: dark")
+                && !cond.contains("prefers-color-scheme:dark")
                 && !cond.contains("max-width: 5")
                 && !cond.contains("max-width: 4")
                 && !cond.contains("max-width: 6"))
@@ -380,30 +410,36 @@ pub fn compute_style_indexed(
         return style;
     }
 
-    if arena.attr(key, "hidden").is_some()
+    // Hide semantic non-visual elements, [hidden], hidden inputs, progress loaders & skip links
+    let hidden_input = tag == "input"
+        && arena
+            .attr(key, "type")
+            .is_some_and(|t| t.eq_ignore_ascii_case("hidden"));
+    let aria_hidden = arena.attr(key, "aria-hidden") == Some("true") && tag != "svg";
+    let skip_link = tag == "a"
+        && (arena.attr(key, "href") == Some("#start-of-content")
+            || arena.has_class(key, "js-skip-to-content"));
+
+    if hidden_input
+        || aria_hidden
+        || skip_link
+        || arena.attr(key, "hidden").is_some()
         || arena.has_class(key, "sr-only")
         || arena.has_class(key, "visually-hidden")
+        || arena.has_class(key, "show-on-focus")
         || arena.has_class(key, "d-none")
         || arena.has_class(key, "hidden")
+        || arena.has_class(key, "progress-pjax-loader")
+        || arena.has_class(key, "Progress-item")
         || arena.has_class(key, "HeaderMenu-toggle")
+        || arena.has_class(key, "js-flash-template")
     {
         style.display = CssDisplay::None;
         return style;
     }
 
-    if arena.has_class(key, "d-flex") || arena.has_class(key, "flex") {
-        style.display = CssDisplay::Flex;
-        style.flex_direction = CssFlexDirection::Row;
-        style.flex_wrap = true;
-    }
-    if arena.has_class(key, "flex-column") || arena.has_class(key, "flex-col") {
-        style.display = CssDisplay::Flex;
-        style.flex_direction = CssFlexDirection::Column;
-    }
-    if arena.has_class(key, "text-center") {
-        style.center_text = true;
-        style.center_items = true;
-    }
+    // Apply Primer / Tailwind / common CSS framework classes cleanly
+    apply_utility_classes(arena, key, &mut style, dark_internal);
 
     let mut matched: Vec<(usize, &CssRule)> = Vec::new();
     for &(ord, rule) in &idx.universal {
@@ -450,7 +486,127 @@ pub fn compute_style_indexed(
         apply_declarations(&mut style, &decls, &idx.css_vars);
     }
 
+    // Enforce transparent/link button utility overrides cleanly after cascade
+    if arena.has_class(key, "border-0") {
+        style.border_color = None;
+    }
+    if arena.has_class(key, "color-bg-transparent") || arena.has_class(key, "Button--link") {
+        style.background = Some(RgbaColor::new(0, 0, 0, 0));
+        style.border_color = None;
+        style.is_link_button = true;
+    }
+    if arena.has_class(key, "Link--secondary") && !dark_internal {
+        style.color = RgbaColor::new(89, 99, 110, 255);
+    }
+
     style
+}
+
+fn apply_utility_classes(
+    arena: &DomArena,
+    key: NodeKey,
+    style: &mut ComputedStyle,
+    dark_internal: bool,
+) {
+    if arena.has_class(key, "d-flex") || arena.has_class(key, "flex") {
+        style.display = CssDisplay::Flex;
+        style.flex_direction = CssFlexDirection::Row;
+        style.flex_wrap = true;
+        style.explicit_flex_dir = true;
+    }
+    if arena.has_class(key, "flex-column") || arena.has_class(key, "flex-col") {
+        style.display = CssDisplay::Flex;
+        style.flex_direction = CssFlexDirection::Column;
+        style.explicit_flex_dir = true;
+    }
+    if arena.has_class(key, "flex-justify-between") || arena.has_class(key, "justify-between") {
+        style.space_between = true;
+    }
+    if arena.has_class(key, "text-center") {
+        style.center_text = true;
+        style.center_items = true;
+    }
+    if arena.has_class(key, "mx-auto") {
+        style.margin_auto_x = true;
+    }
+    if arena.has_class(key, "width-full")
+        || arena.has_class(key, "btn-block")
+        || arena.has_class(key, "form-control")
+        || arena.has_class(key, "input-block")
+    {
+        style.width_pct = Some(1.0);
+    }
+
+    // Auth / GitHub / Primer card & footer classes
+    if arena.has_class(key, "authentication") || arena.has_class(key, "auth-form") {
+        style.display = CssDisplay::Flex;
+        style.flex_direction = CssFlexDirection::Column;
+        style.explicit_flex_dir = true;
+        style.width_px = Some(340.0);
+        style.margin_auto_x = true;
+        style.padding = BoxEdges::all(16.0);
+        style.gap_px = 12.0;
+        style.margin.top = 24.0;
+    }
+    if arena.has_class(key, "authentication-header") || arena.has_class(key, "auth-form-header") {
+        style.display = CssDisplay::Flex;
+        style.flex_direction = CssFlexDirection::Column;
+        style.explicit_flex_dir = true;
+        style.center_items = true;
+        style.center_text = true;
+        style.gap_px = 10.0;
+        style.margin.bottom = 6.0;
+    }
+    if arena.has_class(key, "authentication-body--with-form") || arena.has_class(key, "auth-form-body") {
+        style.display = CssDisplay::Flex;
+        style.flex_direction = CssFlexDirection::Column;
+        style.explicit_flex_dir = true;
+        style.padding = BoxEdges::all(16.0);
+        style.gap_px = 12.0;
+        style.border_radius_px = 6.0;
+        if !dark_internal {
+            style.background = Some(RgbaColor::new(246, 248, 250, 255));
+            style.border_color = Some(RgbaColor::new(209, 217, 224, 255));
+        }
+    }
+    if arena.has_class(key, "authentication-footer") || arena.has_class(key, "login-callout") {
+        style.display = CssDisplay::Flex;
+        style.flex_direction = CssFlexDirection::Column;
+        style.explicit_flex_dir = true;
+        style.center_items = true;
+        style.center_text = true;
+        style.padding = BoxEdges::all(16.0);
+        style.margin.top = 12.0;
+        style.border_radius_px = 6.0;
+        if !dark_internal {
+            style.background = Some(RgbaColor::new(255, 255, 255, 255));
+            style.border_color = Some(RgbaColor::new(209, 217, 224, 255));
+        }
+    }
+    if arena.has_class(key, "footer-session-authentication")
+        || arena.has_class(key, "footer-session-authentication-links")
+    {
+        style.display = CssDisplay::Flex;
+        style.flex_direction = CssFlexDirection::Row;
+        style.flex_wrap = true;
+        style.explicit_flex_dir = true;
+        style.center_items = true;
+        style.margin_auto_x = true;
+        style.margin.top = 28.0;
+        style.gap_px = 14.0;
+        style.font_size_px = 12.0;
+    }
+    if arena.has_class(key, "btn-primary") {
+        style.background = Some(RgbaColor::new(31, 136, 61, 255));
+        style.border_color = Some(RgbaColor::new(26, 127, 55, 255));
+        style.color = RgbaColor::new(255, 255, 255, 255);
+        style.border_radius_px = 6.0;
+        style.bold = true;
+        style.height_px = Some(34.0);
+    }
+    if arena.has_class(key, "p-0") {
+        style.padding = BoxEdges::all(0.0);
+    }
 }
 
 fn default_ua_style(arena: &DomArena, key: NodeKey, tag: &str, dark_internal: bool) -> ComputedStyle {
@@ -462,133 +618,167 @@ fn default_ua_style(arena: &DomArena, key: NodeKey, tag: &str, dark_internal: bo
     }
 
     match tag {
-        "head" | "script" | "style" | "meta" | "link" | "title" | "noscript" | "template" => {
+        "head" | "script" | "style" | "meta" | "link" | "title" | "noscript" | "template"
+        | "tool-tip" => {
             s.display = CssDisplay::None;
         }
         "body" => {
             s.display = CssDisplay::Flex;
             s.flex_direction = CssFlexDirection::Column;
+            s.explicit_flex_dir = true;
             s.gap_px = 8.0;
             if dark_internal {
                 s.background = Some(RgbaColor::new(6, 9, 19, 255));
-                s.padding_px = 20.0;
+                s.padding = BoxEdges::all(20.0);
             } else {
                 s.background = Some(RgbaColor::new(255, 255, 255, 255));
-                s.padding_px = 0.0;
+                s.padding = BoxEdges::all(0.0);
             }
         }
         "header" | "nav" => {
             s.display = CssDisplay::Flex;
             s.flex_direction = CssFlexDirection::Row;
             s.flex_wrap = true;
+            s.explicit_flex_dir = true;
             s.center_items = true;
             s.gap_px = 14.0;
-            s.padding_px = 12.0;
+            s.padding = BoxEdges::all(12.0);
             if !dark_internal {
                 s.background = Some(RgbaColor::new(246, 248, 250, 255));
                 s.border_color = Some(RgbaColor::new(208, 215, 222, 255));
             }
         }
+        "footer" => {
+            s.display = CssDisplay::Flex;
+            s.flex_direction = CssFlexDirection::Row;
+            s.flex_wrap = true;
+            s.explicit_flex_dir = true;
+            s.center_items = true;
+            s.margin_auto_x = true;
+            s.gap_px = 14.0;
+            s.padding = BoxEdges::all(16.0);
+            s.font_size_px = 12.0;
+        }
         "ul" | "ol" | "menu" => {
-            if arena.has_ancestor_tag(key, "header") || arena.has_ancestor_tag(key, "nav") {
+            if arena.has_ancestor_tag(key, "header")
+                || arena.has_ancestor_tag(key, "nav")
+                || arena.has_ancestor_tag(key, "footer")
+            {
                 s.display = CssDisplay::Flex;
                 s.flex_direction = CssFlexDirection::Row;
                 s.flex_wrap = true;
+                s.explicit_flex_dir = true;
                 s.center_items = true;
-                s.gap_px = 12.0;
+                s.gap_px = 14.0;
             } else {
                 s.display = CssDisplay::Flex;
                 s.flex_direction = CssFlexDirection::Column;
                 s.gap_px = 4.0;
-                s.padding_px = 6.0;
+                s.padding = BoxEdges::all(4.0);
             }
         }
         "li" => {
-            if arena.has_ancestor_tag(key, "header") || arena.has_ancestor_tag(key, "nav") {
+            if arena.has_ancestor_tag(key, "header")
+                || arena.has_ancestor_tag(key, "nav")
+                || arena.has_ancestor_tag(key, "footer")
+            {
                 s.display = CssDisplay::Inline;
             }
         }
         "h1" => {
-            s.font_size_px = 32.0;
-            s.bold = true;
-            s.margin_bottom_px = 10.0;
-        }
-        "h2" => {
             s.font_size_px = 24.0;
             s.bold = true;
-            s.margin_bottom_px = 8.0;
+            s.margin.bottom = 6.0;
+        }
+        "h2" => {
+            s.font_size_px = 20.0;
+            s.bold = true;
+            s.margin.bottom = 6.0;
         }
         "h3" => {
-            s.font_size_px = 18.0;
+            s.font_size_px = 16.0;
             s.bold = true;
-            s.margin_bottom_px = 6.0;
+            s.margin.bottom = 4.0;
         }
         "h4" | "h5" => {
-            s.font_size_px = 15.0;
+            s.font_size_px = 14.0;
             s.bold = true;
-            s.margin_bottom_px = 4.0;
+            s.margin.bottom = 4.0;
         }
         "p" => {
-            s.font_size_px = 15.0;
-            s.margin_bottom_px = 8.0;
+            s.font_size_px = 14.0;
+            s.margin.bottom = 6.0;
         }
         "main" | "section" | "article" => {
             s.display = CssDisplay::Flex;
             s.flex_direction = CssFlexDirection::Column;
-            s.gap_px = 10.0;
-            if !dark_internal {
-                s.padding_px = 16.0;
-            }
+            s.explicit_flex_dir = true;
+            s.gap_px = 8.0;
         }
         "form" => {
             s.display = CssDisplay::Flex;
             s.flex_direction = CssFlexDirection::Column;
-            s.gap_px = 10.0;
-            s.padding_px = 14.0;
-            s.border_radius_px = 10.0;
+            s.explicit_flex_dir = true;
+            s.gap_px = 12.0;
             if dark_internal {
+                s.padding = BoxEdges::all(14.0);
+                s.border_radius_px = 10.0;
                 s.background = Some(RgbaColor::new(18, 22, 34, 255));
                 s.border_color = Some(RgbaColor::new(30, 41, 59, 255));
-            } else {
-                s.background = Some(RgbaColor::new(246, 248, 250, 255));
-                s.border_color = Some(RgbaColor::new(208, 215, 222, 255));
             }
         }
         "input" => {
-            s.height_px = Some(34.0);
-            s.padding_px = 8.0;
+            let ty = arena.attr(key, "type").unwrap_or("text");
+            let is_submit = ty.eq_ignore_ascii_case("submit")
+                || ty.eq_ignore_ascii_case("button")
+                || ty.eq_ignore_ascii_case("reset");
+            s.height_px = Some(32.0);
             s.border_radius_px = 6.0;
-            if dark_internal {
-                s.background = Some(RgbaColor::new(10, 14, 24, 255));
-                s.border_color = Some(RgbaColor::new(30, 41, 59, 255));
-                s.color = RgbaColor::new(224, 226, 241, 255);
+            if is_submit {
+                s.padding = BoxEdges::all(8.0);
+                s.bold = true;
+                if ty.eq_ignore_ascii_case("submit") {
+                    s.background = Some(RgbaColor::new(31, 136, 61, 255));
+                    s.border_color = Some(RgbaColor::new(26, 127, 55, 255));
+                    s.color = RgbaColor::new(255, 255, 255, 255);
+                } else {
+                    s.background = Some(RgbaColor::new(246, 248, 250, 255));
+                    s.border_color = Some(RgbaColor::new(208, 215, 222, 255));
+                    s.color = RgbaColor::new(31, 35, 40, 255);
+                }
             } else {
-                s.background = Some(RgbaColor::new(255, 255, 255, 255));
-                s.border_color = Some(RgbaColor::new(208, 215, 222, 255));
-                s.color = RgbaColor::new(31, 35, 40, 255);
+                s.padding = BoxEdges::all(6.0);
+                if dark_internal {
+                    s.background = Some(RgbaColor::new(10, 14, 24, 255));
+                    s.border_color = Some(RgbaColor::new(30, 41, 59, 255));
+                    s.color = RgbaColor::new(224, 226, 241, 255);
+                } else {
+                    s.background = Some(RgbaColor::new(255, 255, 255, 255));
+                    s.border_color = Some(RgbaColor::new(209, 217, 224, 255));
+                    s.color = RgbaColor::new(31, 35, 40, 255);
+                }
             }
         }
         "button" => {
             s.height_px = Some(32.0);
-            s.padding_px = 10.0;
+            s.padding = BoxEdges::all(8.0);
             s.border_radius_px = 6.0;
             let ty = arena.attr(key, "type").unwrap_or("");
-            let is_primary = ty.eq_ignore_ascii_case("submit")
-                || arena.has_class(key, "btn-primary")
-                || arena.has_class(key, "btn-mktg");
+            let is_primary = ty.eq_ignore_ascii_case("submit") || arena.has_class(key, "btn-primary");
             if dark_internal {
                 s.background = Some(RgbaColor::new(34, 211, 238, 255));
                 s.color = RgbaColor::new(6, 9, 19, 255);
             } else if is_primary {
                 s.background = Some(RgbaColor::new(31, 136, 61, 255));
+                s.border_color = Some(RgbaColor::new(26, 127, 55, 255));
                 s.color = RgbaColor::new(255, 255, 255, 255);
             } else {
                 s.background = Some(RgbaColor::new(246, 248, 250, 255));
-                s.border_color = Some(RgbaColor::new(208, 215, 222, 255));
+                s.border_color = Some(RgbaColor::new(209, 217, 224, 255));
                 s.color = RgbaColor::new(31, 35, 40, 255);
             }
         }
-        "a" | "span" | "strong" | "b" | "em" | "i" | "code" | "small" | "label" | "time" => {
+        "a" | "span" | "strong" | "b" | "em" | "i" | "code" | "small" | "time" => {
             s.display = CssDisplay::Inline;
             if tag == "a" {
                 s.color = if dark_internal {
@@ -600,6 +790,11 @@ fn default_ua_style(arena: &DomArena, key: NodeKey, tag: &str, dark_internal: bo
             if tag == "strong" || tag == "b" {
                 s.bold = true;
             }
+        }
+        "label" => {
+            s.display = CssDisplay::Block;
+            s.font_size_px = 14.0;
+            s.margin.bottom = 4.0;
         }
         _ => {}
     }
@@ -621,7 +816,6 @@ fn matches_selector_chain(arena: &DomArena, key: NodeKey, selector: &str) -> boo
     if parts.len() == 1 {
         return true;
     }
-    // Check ancestor match for earlier parts
     let mut cur = arena.nodes.get(key).and_then(|n| n.parent);
     let mut idx = parts.len() - 1;
     while idx > 0 {
@@ -652,7 +846,6 @@ fn matches_compound_selector(arena: &DomArena, key: NodeKey, compound: &str) -> 
     if compound == "*" {
         return true;
     }
-    // Reject hover/focus/active pseudo-states during static layout
     if compound.contains(":hover")
         || compound.contains(":focus")
         || compound.contains(":active")
@@ -660,48 +853,64 @@ fn matches_compound_selector(arena: &DomArena, key: NodeKey, compound: &str) -> 
     {
         return false;
     }
+
     let base = compound.split(':').next().unwrap_or(compound);
     if base.is_empty() {
         return compound == ":root" && arena.tag_name(key) == Some("html");
     }
 
-    // Parse tag + #id + multiple .classes + [attr]
     let clean = base.split('[').next().unwrap_or(base);
-    let mut tag_part = clean;
-    if let Some(pos) = tag_part.find(['#', '.']) {
-        let tag_expected = &tag_part[..pos];
-        if !tag_expected.is_empty() && arena.tag_name(key) != Some(tag_expected) {
+    if !clean.is_empty() {
+        let mut tag_part = clean;
+        if let Some(pos) = tag_part.find(['#', '.']) {
+            let tag_expected = &tag_part[..pos];
+            if !tag_expected.is_empty() && arena.tag_name(key) != Some(tag_expected) {
+                return false;
+            }
+            tag_part = &tag_part[pos..];
+        } else if arena.tag_name(key) != Some(clean) {
             return false;
         }
-        tag_part = &tag_part[pos..];
-    } else {
-        return arena.tag_name(key) == Some(clean);
-    }
 
-    let mut rest = tag_part;
-    while !rest.is_empty() {
-        if let Some(after_hash) = rest.strip_prefix('#') {
-            let next_sep = after_hash.find(['#', '.']).unwrap_or(after_hash.len());
-            let id_expected = &after_hash[..next_sep];
-            if el.id_attr.as_deref() != Some(id_expected) {
-                return false;
+        let mut rest = tag_part;
+        while !rest.is_empty() {
+            if let Some(after_hash) = rest.strip_prefix('#') {
+                let next_sep = after_hash.find(['#', '.']).unwrap_or(after_hash.len());
+                let id_expected = &after_hash[..next_sep];
+                if el.id_attr.as_deref() != Some(id_expected) {
+                    return false;
+                }
+                rest = &after_hash[next_sep..];
+            } else if let Some(after_dot) = rest.strip_prefix('.') {
+                let next_sep = after_dot.find(['#', '.']).unwrap_or(after_dot.len());
+                let cls_expected = &after_dot[..next_sep];
+                let has = arena
+                    .interner
+                    .get(cls_expected)
+                    .is_some_and(|spur| el.classes.contains(&spur));
+                if !has {
+                    return false;
+                }
+                rest = &after_dot[next_sep..];
+            } else {
+                break;
             }
-            rest = &after_hash[next_sep..];
-        } else if let Some(after_dot) = rest.strip_prefix('.') {
-            let next_sep = after_dot.find(['#', '.']).unwrap_or(after_dot.len());
-            let cls_expected = &after_dot[..next_sep];
-            let has = arena
-                .interner
-                .get(cls_expected)
-                .is_some_and(|spur| el.classes.contains(&spur));
-            if !has {
-                return false;
-            }
-            rest = &after_dot[next_sep..];
-        } else {
-            break;
         }
     }
+
+    // Match optional [attr] or [attr="val"]
+    if let Some(bracket_start) = base.find('[') {
+        let attr_expr = base[bracket_start + 1..].trim_end_matches(']');
+        if let Some((attr_name, raw_val)) = attr_expr.split_once('=') {
+            let expected = raw_val.trim().trim_matches('"').trim_matches('\'');
+            if arena.attr(key, attr_name.trim()) != Some(expected) {
+                return false;
+            }
+        } else if !attr_expr.is_empty() && arena.attr(key, attr_expr.trim()).is_none() {
+            return false;
+        }
+    }
+
     true
 }
 
@@ -748,7 +957,10 @@ fn apply_declarations(
             "display" => {
                 style.display = match v {
                     "none" => CssDisplay::None,
-                    "flex" | "inline-flex" => CssDisplay::Flex,
+                    "flex" | "inline-flex" => {
+                        style.explicit_flex_dir = true;
+                        CssDisplay::Flex
+                    }
                     "grid" | "inline-grid" => CssDisplay::Grid,
                     "inline" | "inline-block" => CssDisplay::Inline,
                     _ => CssDisplay::Block,
@@ -758,6 +970,7 @@ fn apply_declarations(
                 style.display = CssDisplay::None;
             }
             "flex-direction" => {
+                style.explicit_flex_dir = true;
                 style.flex_direction = if v.starts_with("row") {
                     CssFlexDirection::Row
                 } else {
@@ -786,7 +999,9 @@ fn apply_declarations(
                 style.bold = v == "bold" || v.parse::<u32>().is_ok_and(|w| w >= 600);
             }
             "width" => {
-                if let Some(px) = parse_px(v) {
+                if let Some(pct) = parse_pct(v) {
+                    style.width_pct = Some(pct);
+                } else if let Some(px) = parse_px(v) {
                     style.width_px = Some(px);
                 }
             }
@@ -800,33 +1015,77 @@ fn apply_declarations(
                     style.height_px = Some(px);
                 }
             }
-            "padding" | "padding-left" | "padding-right" | "padding-top" | "padding-bottom"
-            | "padding-inline" | "padding-block" => {
+            "padding" => {
+                let edges = parse_4_edges(v, 64.0);
+                style.padding = edges;
+            }
+            "padding-top" => {
+                if let Some(px) = parse_px(v) {
+                    style.padding.top = px.clamp(0.0, 64.0);
+                }
+            }
+            "padding-right" => {
+                if let Some(px) = parse_px(v) {
+                    style.padding.right = px.clamp(0.0, 64.0);
+                }
+            }
+            "padding-bottom" => {
+                if let Some(px) = parse_px(v) {
+                    style.padding.bottom = px.clamp(0.0, 64.0);
+                }
+            }
+            "padding-left" => {
+                if let Some(px) = parse_px(v) {
+                    style.padding.left = px.clamp(0.0, 64.0);
+                }
+            }
+            "padding-inline" => {
                 if let Some(px) = parse_first_px(v) {
-                    style.padding_px = px.min(64.0);
+                    let c = px.clamp(0.0, 64.0);
+                    style.padding.left = c;
+                    style.padding.right = c;
+                }
+            }
+            "padding-block" => {
+                if let Some(px) = parse_first_px(v) {
+                    let c = px.clamp(0.0, 64.0);
+                    style.padding.top = c;
+                    style.padding.bottom = c;
                 }
             }
             "margin" => {
                 if v.contains("auto") {
                     style.margin_auto_x = true;
                 }
-                if let Some(px) = parse_first_px(v) {
-                    style.margin_bottom_px = px.min(64.0);
-                }
+                style.margin = parse_4_edges(v, 64.0);
             }
             "margin-top" => {
                 if let Some(px) = parse_px(v) {
-                    style.margin_top_px = px.min(64.0);
+                    style.margin.top = px.clamp(0.0, 64.0);
+                }
+            }
+            "margin-right" => {
+                if v == "auto" {
+                    style.margin_auto_x = true;
+                } else if let Some(px) = parse_px(v) {
+                    style.margin.right = px.clamp(0.0, 64.0);
                 }
             }
             "margin-bottom" => {
                 if let Some(px) = parse_px(v) {
-                    style.margin_bottom_px = px.min(64.0);
+                    style.margin.bottom = px.clamp(0.0, 64.0);
+                }
+            }
+            "margin-left" => {
+                if v == "auto" {
+                    style.margin_auto_x = true;
+                } else if let Some(px) = parse_px(v) {
+                    style.margin.left = px.clamp(0.0, 64.0);
                 }
             }
             "gap" | "column-gap" => {
                 if let Some(px) = parse_px(v) {
-                    style.gap_px = px.min(64.0);
+                    style.gap_px = px.clamp(0.0, 64.0);
                 }
             }
             "font-size" => {
@@ -845,9 +1104,13 @@ fn apply_declarations(
                 }
             }
             "border" | "border-bottom" | "border-top" => {
-                for tok in v.split_whitespace() {
-                    if let Some(col) = parse_color(tok) {
-                        style.border_color = Some(col);
+                if v == "0" || v == "none" {
+                    style.border_color = None;
+                } else {
+                    for tok in v.split_whitespace() {
+                        if let Some(col) = parse_color(tok) {
+                            style.border_color = Some(col);
+                        }
                     }
                 }
             }
@@ -866,8 +1129,44 @@ fn apply_declarations(
     }
 }
 
+fn parse_4_edges(v: &str, cap: f32) -> BoxEdges {
+    let vals: Vec<f32> = v
+        .split_whitespace()
+        .map(|s| parse_px(s).unwrap_or(0.0).clamp(0.0, cap))
+        .collect();
+    match vals.len() {
+        1 => BoxEdges::all(vals[0]),
+        2 => BoxEdges {
+            top: vals[0],
+            right: vals[1],
+            bottom: vals[0],
+            left: vals[1],
+        },
+        3 => BoxEdges {
+            top: vals[0],
+            right: vals[1],
+            bottom: vals[2],
+            left: vals[1],
+        },
+        4.. => BoxEdges {
+            top: vals[0],
+            right: vals[1],
+            bottom: vals[2],
+            left: vals[3],
+        },
+        _ => BoxEdges::default(),
+    }
+}
+
 fn parse_first_px(v: &str) -> Option<f32> {
     v.split_whitespace().find_map(parse_px)
+}
+
+fn parse_pct(v: &str) -> Option<f32> {
+    v.trim()
+        .strip_suffix('%')
+        .and_then(|n| n.trim().parse::<f32>().ok())
+        .map(|p| (p / 100.0).clamp(0.0, 1.0))
 }
 
 fn parse_px(v: &str) -> Option<f32> {
@@ -892,8 +1191,7 @@ fn parse_color_anywhere(v: &str) -> Option<RgbaColor> {
         return Some(exact);
     }
     for part in v.split(|c: char| c.is_whitespace() || c == ',') {
-        let trimmed = part.trim();
-        if let Some(col) = parse_color(trimmed) {
+        if let Some(col) = parse_color(part.trim()) {
             return Some(col);
         }
     }

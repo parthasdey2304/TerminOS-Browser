@@ -56,7 +56,8 @@ impl NetworkPipeline {
         let store = Arc::new(DiskStore::open(&paths.cache_db)?);
         let client = reqwest::Client::builder()
             .user_agent("TerminOS-Browser/0.1 (PureRust; UltraLowRAM)")
-            .redirect(reqwest::redirect::Policy::limited(5))
+            .cookie_store(true)
+            .redirect(reqwest::redirect::Policy::limited(8))
             .timeout(Duration::from_secs(15))
             .build()
             .map_err(|e| BrowserError::Network(e.to_string()))?;
@@ -94,6 +95,17 @@ impl NetworkPipeline {
         req: OutgoingRequest,
         bypass_cache: bool,
     ) -> Result<FetchedDocument, BrowserError> {
+        self.fetch_with_body(req, bypass_cache, None, Vec::new())
+            .await
+    }
+
+    pub async fn fetch_with_body(
+        &self,
+        req: OutgoingRequest,
+        bypass_cache: bool,
+        req_body: Option<Vec<u8>>,
+        extra_headers: Vec<(String, String)>,
+    ) -> Result<FetchedDocument, BrowserError> {
         validate_outgoing_request(&req)?;
 
         // 1. Pre-parser AdBlock & Extension Request Interception
@@ -114,8 +126,8 @@ impl NetworkPipeline {
             return Err(BrowserError::BlockedByPolicy(full_reason));
         }
 
-        // 2. Disk-backed cache check (zero RAM when idle)
-        if !bypass_cache && req.method.eq_ignore_ascii_case("GET") {
+        // 2. Disk-backed cache check (only for idempotent GET without request body)
+        if !bypass_cache && req.method.eq_ignore_ascii_case("GET") && req_body.is_none() {
             if let Ok(Some(cached)) = self.store.get_cached_response(&req.url) {
                 if cached.is_fresh() {
                     self.cache_hits.fetch_add(1, Ordering::Relaxed);
@@ -139,9 +151,23 @@ impl NetworkPipeline {
             }
         }
 
-        // 3. Inject persisted encrypted cookies for Origin (respecting Secure flag)
+        // 3. Inject persisted encrypted cookies for Origin + HTTP method + body + headers
         let origin = Origin::from_url(&req.url)?;
-        let mut builder = self.client.get(&req.url);
+        let method_upper = req.method.to_ascii_uppercase();
+        let mut builder = match method_upper.as_str() {
+            "POST" => self.client.post(&req.url),
+            "PUT" => self.client.put(&req.url),
+            "DELETE" => self.client.delete(&req.url),
+            "PATCH" => self.client.patch(&req.url),
+            "HEAD" => self.client.head(&req.url),
+            _ => self.client.get(&req.url),
+        };
+        if let Some(payload) = req_body {
+            builder = builder.body(payload);
+        }
+        for (hk, hv) in extra_headers {
+            builder = builder.header(hk, hv);
+        }
         if let Ok(cookies) = self.store.get_cookies_for_origin(&origin) {
             let sendable: Vec<&PersistedCookie> = cookies
                 .iter()
@@ -161,6 +187,7 @@ impl NetworkPipeline {
             .send()
             .await
             .map_err(|e| BrowserError::Network(e.to_string()))?;
+        let final_url = resp.url().to_string();
         let status = resp.status().as_u16();
         let content_type = resp
             .headers()
@@ -196,7 +223,7 @@ impl NetworkPipeline {
 
         if status == 200 && req.method.eq_ignore_ascii_case("GET") {
             let _ = self.store.put_cached_response(&CachedResponse {
-                url: req.url.clone(),
+                url: final_url.clone(),
                 status,
                 content_type: content_type.clone(),
                 body: body.clone(),
@@ -207,17 +234,17 @@ impl NetworkPipeline {
         }
 
         self.push_log(NetworkLogEntry {
-            url: req.url.clone(),
+            url: final_url.clone(),
             kind: req.kind,
             status: Some(status),
             from_cache: false,
             blocked_by_adblock: false,
             bytes: body.len(),
-            reason: "Fetched over HTTPS/HTTP".into(),
+            reason: format!("{method_upper} over HTTPS/HTTP"),
         });
 
         Ok(FetchedDocument {
-            url: req.url,
+            url: final_url,
             status,
             content_type,
             body,
@@ -521,6 +548,70 @@ mod tests {
             )
             .await;
         assert!(matches!(js_scheme, Err(BrowserError::BlockedByPolicy(_))));
+
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn fetch_with_body_submits_post_form_persists_cookies_and_follows_redirect() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let dir = test_dir("net_post_redirect");
+        let _ = std::fs::remove_dir_all(&dir);
+        let paths = BrowserPaths::from_root(dir.clone());
+        let pipeline = NetworkPipeline::new(&paths).unwrap();
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let server = tokio::spawn(async move {
+            for _ in 0..2 {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let mut buf = vec![0u8; 4096];
+                let n = sock.read(&mut buf).await.unwrap();
+                let req_str = String::from_utf8_lossy(&buf[..n]).to_string();
+                if req_str.starts_with("POST /session") {
+                    assert!(req_str.contains("login=alice") && req_str.contains("commit=Sign+in"));
+                    let resp = "HTTP/1.1 302 Found\r\nLocation: /welcome\r\nSet-Cookie: user_session=tok_abc; Path=/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                    sock.write_all(resp.as_bytes()).await.unwrap();
+                } else if req_str.starts_with("GET /welcome") {
+                    assert!(req_str.contains("user_session=tok_abc"));
+                    let body = "<html><title>Signed In</title><h1>Welcome alice</h1></html>";
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    sock.write_all(resp.as_bytes()).await.unwrap();
+                }
+            }
+        });
+
+        let origin_url = format!("http://{addr}/login");
+        let post_url = format!("http://{addr}/session");
+        let doc = pipeline
+            .fetch_with_body(
+                OutgoingRequest {
+                    url: post_url,
+                    source_url: origin_url.clone(),
+                    kind: ResourceKind::Document,
+                    method: "POST".into(),
+                },
+                true,
+                Some(b"login=alice&commit=Sign+in".to_vec()),
+                vec![
+                    ("Content-Type".into(), "application/x-www-form-urlencoded".into()),
+                    ("Origin".into(), format!("http://{addr}")),
+                    ("Referer".into(), origin_url),
+                ],
+            )
+            .await
+            .unwrap();
+
+        server.await.unwrap();
+        assert_eq!(doc.status, 200);
+        assert!(doc.url.ends_with("/welcome"));
+        assert!(String::from_utf8_lossy(&doc.body).contains("Welcome alice"));
 
         let _ = std::fs::remove_dir_all(dir);
     }
