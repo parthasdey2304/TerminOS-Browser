@@ -1,7 +1,10 @@
 //! Pure-Rust `taffy 0.16` Flexbox/Grid layout engine + display list generation.
 
 use crate::arena::{DomArena, NodeKind};
-use crate::css::{compute_style_for_node, ComputedStyle, CssDisplay, CssFlexDirection, RgbaColor, Stylesheet};
+use crate::css::{
+    compute_style_for_node_themed, ComputedStyle, CssDisplay, CssFlexDirection, RgbaColor,
+    Stylesheet,
+};
 use crate::{ComputedRect, DomNodeSummary, NodeKey};
 use serde::{Deserialize, Serialize};
 use slotmap::Key;
@@ -13,6 +16,7 @@ pub enum PaintKind {
     Container,
     Text { text: String },
     Link { text: String, href: String },
+    Image { src: String, alt: String },
     Input {
         input_type: String,
         placeholder: String,
@@ -36,6 +40,7 @@ pub struct LayoutBox {
 struct LeafTextContext {
     text_len: usize,
     font_size: f32,
+    fixed_width: Option<f32>,
     fixed_height: Option<f32>,
 }
 
@@ -44,6 +49,8 @@ pub struct LayoutEngineResult {
     pub rects_by_key: HashMap<NodeKey, ComputedRect>,
     pub summaries: Vec<DomNodeSummary>,
     pub layout_tree_bytes: usize,
+    pub page_background: RgbaColor,
+    pub document_height: f32,
 }
 
 /// Runs `taffy::TaffyTree` layout over the SlotMap arena DOM and computes display boxes.
@@ -52,19 +59,30 @@ pub fn compute_layout(
     sheets: &[Stylesheet],
     viewport_width: f32,
 ) -> LayoutEngineResult {
+    compute_layout_with_theme(arena, sheets, viewport_width, false)
+}
+
+pub fn compute_layout_with_theme(
+    arena: &DomArena,
+    sheets: &[Stylesheet],
+    viewport_width: f32,
+    dark_internal: bool,
+) -> LayoutEngineResult {
     let mut taffy: TaffyTree<LeafTextContext> = TaffyTree::new();
     let mut node_to_taffy: HashMap<NodeKey, NodeId> = HashMap::new();
     let mut styles_by_node: HashMap<NodeKey, ComputedStyle> = HashMap::new();
     let mut ordered_dom_nodes: Vec<(NodeKey, usize)> = Vec::new();
 
-    // Locate <body> if present, else start from document root
     let start_key = arena.query_selector("body").unwrap_or(arena.root);
+    let vp_w = viewport_width.max(320.0);
 
     build_taffy_subtree(
         arena,
         sheets,
         start_key,
         0,
+        vp_w,
+        dark_internal,
         &mut taffy,
         &mut node_to_taffy,
         &mut styles_by_node,
@@ -73,7 +91,7 @@ pub fn compute_layout(
 
     if let Some(&root_tid) = node_to_taffy.get(&start_key) {
         let available = Size {
-            width: AvailableSpace::Definite(viewport_width.max(320.0)),
+            width: AvailableSpace::Definite(vp_w),
             height: AvailableSpace::MaxContent,
         };
         let _ = taffy.compute_layout_with_measure(
@@ -87,18 +105,21 @@ pub fn compute_layout(
                     |known_dims, available_space| {
                         if let Some(ctx) = node_ctx.as_deref() {
                             let avail_w = match available_space.width {
-                                AvailableSpace::Definite(w) => w,
-                                _ => viewport_width.max(320.0),
+                                AvailableSpace::Definite(w) => w.max(40.0),
+                                _ => vp_w,
                             };
-                            let width = known_dims.width.unwrap_or(
-                                avail_w.min((ctx.text_len as f32 * ctx.font_size * 0.56).max(60.0)),
-                            );
-                            let chars_per_line = (width / (ctx.font_size * 0.55)).max(12.0);
+                            let natural_w =
+                                (ctx.text_len as f32 * ctx.font_size * 0.56 + 6.0).max(24.0);
+                            let width = ctx
+                                .fixed_width
+                                .or(known_dims.width)
+                                .unwrap_or_else(|| avail_w.min(natural_w));
+                            let chars_per_line = (width / (ctx.font_size * 0.56)).max(8.0);
                             let lines = ((ctx.text_len as f32) / chars_per_line).ceil().max(1.0);
                             let height = ctx
                                 .fixed_height
                                 .or(known_dims.height)
-                                .unwrap_or(lines * (ctx.font_size * 1.45));
+                                .unwrap_or(lines * (ctx.font_size * 1.42));
                             Size { width, height }
                         } else {
                             Size::ZERO
@@ -109,7 +130,6 @@ pub fn compute_layout(
         );
     }
 
-    // Compute absolute coordinates by accumulating parent offsets
     let mut rects_by_key: HashMap<NodeKey, ComputedRect> = HashMap::new();
     if let Some(&root_tid) = node_to_taffy.get(&start_key) {
         collect_absolute_rects(
@@ -124,13 +144,27 @@ pub fn compute_layout(
         );
     }
 
+    let page_background = styles_by_node
+        .get(&start_key)
+        .and_then(|s| s.background)
+        .filter(|bg| bg.a > 10)
+        .unwrap_or_else(|| {
+            if dark_internal {
+                RgbaColor::new(6, 9, 19, 255)
+            } else {
+                RgbaColor::new(255, 255, 255, 255)
+            }
+        });
+
     let mut boxes = Vec::new();
     let mut summaries = Vec::new();
+    let mut max_y = 0.0_f32;
 
     for (key, depth) in ordered_dom_nodes {
         let Some(rect) = rects_by_key.get(&key).cloned() else {
             continue;
         };
+        max_y = max_y.max(rect.y + rect.height);
         let style = styles_by_node.get(&key).cloned().unwrap_or_default();
         let tag = arena.tag_name(key).unwrap_or("node").to_string();
         let key_str = format!("[{:?}]", key.data());
@@ -180,12 +214,15 @@ pub fn compute_layout(
         });
     }
 
-    let layout_tree_bytes = taffy.total_node_count() * 256 + boxes.len() * std::mem::size_of::<LayoutBox>();
+    let layout_tree_bytes =
+        taffy.total_node_count() * 256 + boxes.len() * std::mem::size_of::<LayoutBox>();
     LayoutEngineResult {
         boxes,
         rects_by_key,
         summaries,
         layout_tree_bytes,
+        page_background,
+        document_height: max_y.max(320.0),
     }
 }
 
@@ -195,6 +232,8 @@ fn build_taffy_subtree(
     sheets: &[Stylesheet],
     key: NodeKey,
     depth: usize,
+    viewport_width: f32,
+    dark_internal: bool,
     taffy: &mut TaffyTree<LeafTextContext>,
     node_to_taffy: &mut HashMap<NodeKey, NodeId>,
     styles_by_node: &mut HashMap<NodeKey, ComputedStyle>,
@@ -204,8 +243,8 @@ fn build_taffy_subtree(
     match &node.kind {
         NodeKind::Comment(_) => None,
         NodeKind::Text(text) => {
-            let trimmed = text.trim();
-            if trimmed.is_empty() {
+            let collapsed = collapse_ws(text);
+            if collapsed.is_empty() {
                 return None;
             }
             let parent_style = node
@@ -226,8 +265,9 @@ fn build_taffy_subtree(
                 .new_leaf_with_context(
                     style,
                     LeafTextContext {
-                        text_len: trimmed.len(),
+                        text_len: collapsed.chars().count(),
                         font_size: parent_style.font_size_px,
+                        fixed_width: None,
                         fixed_height: None,
                     },
                 )
@@ -238,29 +278,82 @@ fn build_taffy_subtree(
             Some(tid)
         }
         NodeKind::Document | NodeKind::Element(_) => {
-            let computed = compute_style_for_node(arena, key, sheets);
+            let mut computed = compute_style_for_node_themed(arena, key, sheets, dark_internal);
             if computed.display == CssDisplay::None {
                 return None;
             }
-            styles_by_node.insert(key, computed.clone());
-            ordered_dom_nodes.push((key, depth));
 
             let tag = arena.tag_name(key).unwrap_or("");
-            if tag == "input" || tag == "button" {
-                let tstyle = to_taffy_style(&computed);
+            if tag == "body" && computed.width_px.is_none() {
+                computed.width_px = Some(viewport_width);
+            }
+
+            if tag == "input" {
+                let mut tstyle = to_taffy_style(&computed, viewport_width);
+                let iw = computed.width_px.unwrap_or(260.0);
+                tstyle.size.width = length(iw);
+                tstyle.size.height = length(computed.height_px.unwrap_or(34.0));
+                let tid = taffy.new_leaf(tstyle).ok()?;
+                styles_by_node.insert(key, computed);
+                ordered_dom_nodes.push((key, depth));
+                node_to_taffy.insert(key, tid);
+                return Some(tid);
+            }
+
+            if tag == "button" {
+                let label = extract_button_label(arena, key);
+                if label.is_empty() {
+                    // Omit purely decorative empty icon buttons rather than drawing blank boxes
+                    return None;
+                }
+                let tstyle = to_taffy_style(&computed, viewport_width);
+                let btn_w = computed
+                    .width_px
+                    .unwrap_or_else(|| (label.chars().count() as f32 * 8.2 + 28.0).clamp(64.0, 260.0));
                 let tid = taffy
                     .new_leaf_with_context(
                         tstyle,
                         LeafTextContext {
-                            text_len: 18,
+                            text_len: label.chars().count(),
                             font_size: computed.font_size_px,
-                            fixed_height: computed.height_px.or(Some(34.0)),
+                            fixed_width: Some(btn_w),
+                            fixed_height: computed.height_px.or(Some(32.0)),
                         },
                     )
                     .ok()?;
+                styles_by_node.insert(key, computed);
+                ordered_dom_nodes.push((key, depth));
                 node_to_taffy.insert(key, tid);
                 return Some(tid);
             }
+
+            if tag == "img" {
+                let w = parse_html_dim(arena.attr(key, "width")).unwrap_or(220.0).clamp(16.0, viewport_width * 0.65);
+                let h = parse_html_dim(arena.attr(key, "height")).unwrap_or(140.0).clamp(16.0, 420.0);
+                let mut tstyle = to_taffy_style(&computed, viewport_width);
+                tstyle.size.width = length(computed.width_px.unwrap_or(w));
+                tstyle.size.height = length(computed.height_px.unwrap_or(h));
+                let tid = taffy.new_leaf(tstyle).ok()?;
+                styles_by_node.insert(key, computed);
+                ordered_dom_nodes.push((key, depth));
+                node_to_taffy.insert(key, tid);
+                return Some(tid);
+            }
+
+            if tag == "svg" {
+                // Treat inline SVGs as lightweight 16x16 icons instead of walking 50 <path> nodes
+                let mut tstyle = to_taffy_style(&computed, viewport_width);
+                tstyle.size.width = length(computed.width_px.unwrap_or(16.0).min(36.0));
+                tstyle.size.height = length(computed.height_px.unwrap_or(16.0).min(36.0));
+                let tid = taffy.new_leaf(tstyle).ok()?;
+                styles_by_node.insert(key, computed);
+                ordered_dom_nodes.push((key, depth));
+                node_to_taffy.insert(key, tid);
+                return Some(tid);
+            }
+
+            styles_by_node.insert(key, computed.clone());
+            ordered_dom_nodes.push((key, depth));
 
             let mut child_tids = Vec::new();
             for &child in &node.children {
@@ -269,6 +362,8 @@ fn build_taffy_subtree(
                     sheets,
                     child,
                     depth + 1,
+                    viewport_width,
+                    dark_internal,
                     taffy,
                     node_to_taffy,
                     styles_by_node,
@@ -278,7 +373,7 @@ fn build_taffy_subtree(
                 }
             }
 
-            let tstyle = to_taffy_style(&computed);
+            let tstyle = to_taffy_style(&computed, viewport_width);
             let tid = if child_tids.is_empty() {
                 taffy.new_leaf(tstyle).ok()?
             } else {
@@ -290,7 +385,7 @@ fn build_taffy_subtree(
     }
 }
 
-fn to_taffy_style(c: &ComputedStyle) -> Style {
+fn to_taffy_style(c: &ComputedStyle, viewport_width: f32) -> Style {
     let display = match c.display {
         CssDisplay::None => Display::None,
         CssDisplay::Grid => Display::Grid,
@@ -300,18 +395,28 @@ fn to_taffy_style(c: &ComputedStyle) -> Style {
         CssFlexDirection::Row => FlexDirection::Row,
         CssFlexDirection::Column => FlexDirection::Column,
     };
+    let flex_wrap = if c.flex_wrap || matches!(c.flex_direction, CssFlexDirection::Row) {
+        FlexWrap::Wrap
+    } else {
+        FlexWrap::NoWrap
+    };
     Style {
         display,
         flex_direction,
+        flex_wrap,
         size: Size {
             width: c.width_px.map(length).unwrap_or_else(auto),
             height: c.height_px.map(length).unwrap_or_else(auto),
         },
+        max_size: Size {
+            width: length(c.max_width_px.unwrap_or(viewport_width)),
+            height: auto(),
+        },
         padding: Rect::length(c.padding_px),
         margin: Rect {
-            left: length(0.0),
-            right: length(0.0),
-            top: length(0.0),
+            left: if c.margin_auto_x { auto() } else { length(0.0) },
+            right: if c.margin_auto_x { auto() } else { length(0.0) },
+            top: length(c.margin_top_px),
             bottom: length(c.margin_bottom_px),
         },
         gap: Size::length(c.gap_px),
@@ -356,19 +461,16 @@ fn collect_absolute_rects(
 fn classify_paint_kind(arena: &DomArena, key: NodeKey, tag: &str) -> PaintKind {
     match &arena.nodes[key].kind {
         NodeKind::Text(t) => {
-            if let Some(parent) = arena.nodes[key].parent {
-                if arena.tag_name(parent) == Some("a") {
-                    let href = arena.attr(parent, "href").unwrap_or("#").to_string();
-                    return PaintKind::Link {
-                        text: t.trim().to_string(),
-                        href,
-                    };
-                }
+            let clean = collapse_ws(t);
+            if let Some(href) = find_ancestor_href(arena, key) {
+                return PaintKind::Link { text: clean, href };
             }
-            PaintKind::Text {
-                text: t.trim().to_string(),
-            }
+            PaintKind::Text { text: clean }
         }
+        NodeKind::Element(_) if tag == "img" => PaintKind::Image {
+            src: arena.attr(key, "src").unwrap_or("").trim().to_string(),
+            alt: arena.attr(key, "alt").unwrap_or("").trim().to_string(),
+        },
         NodeKind::Element(_) if tag == "input" => {
             let input_type = arena.attr(key, "type").unwrap_or("text").to_string();
             let placeholder = arena.attr(key, "placeholder").unwrap_or("").to_string();
@@ -381,10 +483,46 @@ fn classify_paint_kind(arena: &DomArena, key: NodeKey, tag: &str) -> PaintKind {
             }
         }
         NodeKind::Element(_) if tag == "button" => PaintKind::Button {
-            label: arena.text_content(key).trim().to_string(),
+            label: extract_button_label(arena, key),
         },
         _ => PaintKind::Container,
     }
+}
+
+fn extract_button_label(arena: &DomArena, key: NodeKey) -> String {
+    let raw = collapse_ws(&arena.text_content(key));
+    if !raw.is_empty() {
+        return raw;
+    }
+    if let Some(lbl) = arena.attr(key, "aria-label").or_else(|| arena.attr(key, "title")).or_else(|| arena.attr(key, "value")) {
+        return collapse_ws(lbl);
+    }
+    String::new()
+}
+
+fn find_ancestor_href(arena: &DomArena, key: NodeKey) -> Option<String> {
+    let mut cur = arena.nodes.get(key)?.parent;
+    let mut depth = 0;
+    while let Some(p) = cur {
+        if arena.tag_name(p) == Some("a") {
+            return Some(arena.attr(p, "href").unwrap_or("#").to_string());
+        }
+        cur = arena.nodes.get(p).and_then(|n| n.parent);
+        depth += 1;
+        if depth > 4 {
+            break;
+        }
+    }
+    None
+}
+
+fn parse_html_dim(raw: Option<&str>) -> Option<f32> {
+    let s = raw?.trim().trim_end_matches("px");
+    s.parse::<f32>().ok()
+}
+
+fn collapse_ws(input: &str) -> String {
+    input.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 #[allow(dead_code)]

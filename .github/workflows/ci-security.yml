@@ -13,13 +13,24 @@ jobs:
   rust-test-and-security:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository (SHA-256 compatible)
+        shell: pwsh
+        run: |
+          $branch = "${{ github.head_ref }}"
+          if (-not $branch) { $branch = "${{ github.ref_name }}" }
+          git clone --depth=1 --branch "$branch" "${{ github.server_url }}/${{ github.repository }}.git" .
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: stable-x86_64-pc-windows-gnu
       - name: Check workspace
+        env:
+          CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER: gcc
+          CARGO_TARGET_X86_64_PC_WINDOWS_GNU_AR: ar
         run: cargo check --workspace
       - name: Run workspace tests
+        env:
+          CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER: gcc
+          CARGO_TARGET_X86_64_PC_WINDOWS_GNU_AR: ar
         run: cargo test --workspace
       - name: Scan for accidental secret patterns
         shell: pwsh

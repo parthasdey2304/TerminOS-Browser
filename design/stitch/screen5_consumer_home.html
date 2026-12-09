@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>TerminOS Browser</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "on-primary-container": "#005763",
+            "tertiary-container": "#53d4c8",
+            "secondary-fixed": "#eaddff",
+            "surface-tint": "#2fd9f4",
+            "on-secondary-fixed": "#25005a",
+            "primary-fixed-dim": "#2fd9f4",
+            "surface": "#10131d",
+            "on-primary-fixed-variant": "#004e5a",
+            "surface-variant": "#313440",
+            "tertiary-fixed-dim": "#5adace",
+            "on-background": "#e0e2f1",
+            "on-primary-fixed": "#001f25",
+            "on-tertiary-container": "#005953",
+            "on-tertiary": "#003733",
+            "on-secondary-fixed-variant": "#5a00c6",
+            "surface-container-highest": "#313440",
+            "secondary": "#d2bbff",
+            "on-tertiary-fixed": "#00201d",
+            "on-tertiary-fixed-variant": "#00504a",
+            "error-container": "#93000a",
+            "on-secondary-container": "#c9aeff",
+            "on-error-container": "#ffdad6",
+            "primary-fixed": "#a2eeff",
+            "surface-dim": "#10131d",
+            "surface-container-low": "#181b26",
+            "surface-container": "#1c1f2a",
+            "surface-bright": "#363944",
+            "on-secondary": "#3f008e",
+            "surface-container-lowest": "#0a0e18",
+            "surface-container-high": "#262a35",
+            "on-error": "#690005",
+            "secondary-fixed-dim": "#d2bbff",
+            "inverse-on-surface": "#2d303b",
+            "outline-variant": "#3c494c",
+            "on-surface": "#e0e2f1",
+            "tertiary-fixed": "#79f7ea",
+            "background": "#10131d",
+            "tertiary": "#73f1e4",
+            "primary-container": "#22d3ee",
+            "secondary-container": "#6001d1",
+            "on-primary": "#00363e",
+            "inverse-surface": "#e0e2f1",
+            "primary": "#8aebff",
+            "error": "#ffb4ab",
+            "outline": "#859397",
+            "on-surface-variant": "#bbc9cd",
+            "inverse-primary": "#006877"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "gutter": "0.75rem",
+            "space-xl": "1.5rem",
+            "margin": "1rem",
+            "space-md": "0.75rem",
+            "space-xs": "0.25rem",
+            "space-lg": "1rem",
+            "space-sm": "0.5rem"
+          },
+          "fontFamily": {
+            "label-lg": ["Inter"],
+            "headline-lg": ["Inter"],
+            "label-sm": ["JetBrains Mono"],
+            "body-lg": ["Inter"],
+            "label-md": ["JetBrains Mono"],
+            "body-sm": ["Inter"],
+            "headline-sm": ["Inter"],
+            "headline-md": ["Inter"],
+            "body-md": ["Inter"]
+          },
+          "fontSize": {
+            "label-lg": ["13px", { "lineHeight": "18px", "fontWeight": "500" }],
+            "headline-lg": ["28px", { "lineHeight": "36px", "letterSpacing": "-0.02em", "fontWeight": "600" }],
+            "label-sm": ["11px", { "lineHeight": "14px", "letterSpacing": "0.02em", "fontWeight": "500" }],
+            "body-lg": ["15px", { "lineHeight": "22px", "fontWeight": "400" }],
+            "label-md": ["12px", { "lineHeight": "16px", "fontWeight": "500" }],
+            "body-sm": ["12px", { "lineHeight": "16px", "fontWeight": "400" }],
+            "headline-sm": ["16px", { "lineHeight": "22px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+            "headline-md": ["20px", { "lineHeight": "28px", "letterSpacing": "-0.015em", "fontWeight": "600" }],
+            "body-md": ["13px", { "lineHeight": "18px", "fontWeight": "400" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+    }
+    @keyframes orbit-spin {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+    @keyframes float-slow {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-4px); }
+    }
+    .animate-orbit {
+      animation: orbit-spin 42s linear infinite;
+      transform-origin: center;
+    }
+    .animate-float {
+      animation: float-slow 6s ease-in-out infinite;
+    }
+  </style>
+</head>
+<body class="bg-surface-container-lowest text-on-surface antialiased selection:bg-primary-container selection:text-on-primary-fixed h-screen w-screen overflow-hidden flex flex-col">
+<!-- 2-Row 68px Frameless Top Bar -->
+<header class="w-full bg-surface-container-low/95 backdrop-blur-md border-b border-outline-variant/60 flex flex-col shrink-0 z-30 select-none">
+<!-- Row 1 (30px): App Icon + Glassmorphic Tabs + Window Controls -->
+<div class="h-[30px] w-full flex items-center justify-between px-space-sm">
+<div class="flex items-center gap-space-sm min-w-0">
+<!-- Tiny Glowing Cyan Orbital App Icon -->
+<div class="w-5 h-5 rounded-full flex items-center justify-center bg-surface-container-highest/60 border border-primary/30 shadow-[0_0_10px_rgba(34,211,238,0.25)] shrink-0 ml-space-xs">
+<svg class="w-3.5 h-3.5 text-primary" fill="none" stroke="currentColor" stroke-width="1.8" viewbox="0 0 24 24">
+<circle class="fill-primary/20" cx="12" cy="12" r="4"></circle>
+<ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(-25 12 12)"></ellipse>
+</svg>
+</div>
+<!-- Tabs Cluster -->
+<div class="flex items-center gap-space-xs">
+<!-- Active Tab Pill -->
+<button class="h-[24px] px-space-md rounded-xl bg-surface-container-high/90 backdrop-blur-md border border-primary/40 text-on-surface flex items-center gap-space-sm shadow-[0_0_12px_rgba(34,211,238,0.08)] transition-all duration-150 active:scale-95">
+<span class="w-1.5 h-1.5 rounded-full bg-primary-container shadow-[0_0_6px_rgba(34,211,238,0.8)]"></span>
+<span class="font-body-sm text-body-sm font-medium truncate">TerminOS Home · 2.1 MB</span>
+</button>
+<!-- Hibernated Tab Pill -->
+<button class="h-[24px] px-space-md rounded-xl bg-surface-container/40 hover:bg-surface-variant/60 border border-outline-variant/40 text-on-surface-variant hover:text-on-surface flex items-center gap-space-sm transition-all duration-150 active:scale-95">
+<span class="w-1.5 h-1.5 rounded-full bg-outline/60"></span>
+<span class="font-body-sm text-body-sm truncate">github.com · 0.0 MB hibernated</span>
+</button>
+<!-- New Tab '+' Button -->
+<button aria-label="New Tab" class="w-[22px] h-[22px] rounded-full flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-variant/70 transition-all duration-150 active:scale-95">
+<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" viewbox="0 0 24 24">
+<path d="M12 5v14M5 12h14"></path>
+</svg>
+</button>
+</div>
+</div>
+<!-- Minimalist SVG Window Controls (Minimize, Maximize, Close) -->
+<div class="flex items-center gap-space-xs shrink-0">
+<button aria-label="Minimize" class="w-7 h-6 rounded-lg flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-variant/70 transition-all duration-150 active:scale-95">
+<svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5" viewbox="0 0 16 16">
+<path d="M3 8.5h10"></path>
+</svg>
+</button>
+<button aria-label="Maximize" class="w-7 h-6 rounded-lg flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-variant/70 transition-all duration-150 active:scale-95">
+<svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.4" viewbox="0 0 16 16">
+<rect height="9" rx="1.5" width="9" x="3.5" y="3.5"></rect>
+</svg>
+</button>
+<button aria-label="Close" class="w-7 h-6 rounded-lg flex items-center justify-center text-on-surface-variant hover:text-on-error-container hover:bg-error-container/80 transition-all duration-150 active:scale-95">
+<svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5" viewbox="0 0 16 16">
+<path d="M4 4l8 8M12 4l-8 8"></path>
+</svg>
+</button>
+</div>
+</div>
+<!-- Row 2 (38px): Navigation Arrows + Centered Wide Pill Address Bar + Right Icon Cluster -->
+<div class="h-[38px] w-full flex items-center justify-between px-space-sm gap-space-md">
+<!-- Left: Circular Back, Forward, Reload Buttons -->
+<div class="flex items-center gap-space-xs shrink-0">
+<button aria-label="Back" class="w-7 h-7 rounded-full flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-variant/70 hover:ring-1 hover:ring-outline-variant transition-all duration-150 active:scale-95">
+<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24">
+<path d="M19 12H5M12 19l-7-7 7-7"></path>
+</svg>
+</button>
+<button aria-label="Forward" class="w-7 h-7 rounded-full flex items-center justify-center text-on-surface-variant/50 hover:text-on-surface hover:bg-surface-variant/70 hover:ring-1 hover:ring-outline-variant transition-all duration-150 active:scale-95">
+<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24">
+<path d="M5 12h14M12 5l7 7-7 7"></path>
+</svg>
+</button>
+<button aria-label="Reload" class="w-7 h-7 rounded-full flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-variant/70 hover:ring-1 hover:ring-outline-variant transition-all duration-150 active:scale-95">
+<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24">
+<path d="M21 12a9 9 0 1 1-2.64-6.36"></path>
+<path d="M21 3v6h-6"></path>
+</svg>
+</button>
+</div>
+<!-- Center: Wide Pill Address Bar -->
+<div class="flex-1 max-w-2xl mx-auto h-[28px] rounded-full bg-surface-container-lowest/90 border border-outline-variant/70 focus-within:border-primary-container focus-within:shadow-[0_0_16px_rgba(34,211,238,0.14)] flex items-center justify-between px-space-md gap-space-sm transition-all duration-150">
+<div class="flex items-center gap-space-sm min-w-0 flex-1">
+<!-- Clean SVG Padlock -->
+<svg class="w-3.5 h-3.5 text-tertiary shrink-0" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24">
+<rect height="10" rx="2" width="14" x="5" y="11"></rect>
+<path d="M8 11V7a4 4 0 0 1 8 0v4"></path>
+</svg>
+<input aria-label="Address Bar" class="w-full bg-transparent border-0 p-0 focus:ring-0 font-body-md text-body-md text-on-surface placeholder-on-surface-variant/60 truncate" type="text" value="terminos://home"/>
+</div>
+<div class="flex items-center gap-space-sm shrink-0">
+<!-- Subtle Muted RAM Pill -->
+<span class="px-space-sm py-0.5 rounded-full bg-surface-container-high/80 border border-outline-variant/50 font-label-sm text-label-sm text-on-surface-variant">
+            RAM: 2.1 MB
+          </span>
+<!-- AdBlock Shield with '8' -->
+<button class="flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-tertiary-container/15 border border-tertiary/30 text-tertiary hover:bg-tertiary-container/25 transition-all duration-150 active:scale-95" title="AdBlock Active">
+<svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewbox="0 0 24 24">
+<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+</svg>
+<span class="font-label-sm text-label-sm">8</span>
+</button>
+<!-- Bookmark Star -->
+<button aria-label="Bookmark" class="text-on-surface-variant hover:text-primary transition-colors duration-150 active:scale-95">
+<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24">
+<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
+</svg>
+</button>
+</div>
+</div>
+<!-- Right: Icon Cluster (Ask AI Cyan Pill, Vault Lock, Extensions, 3-dot/DevTools) -->
+<div class="flex items-center gap-space-xs shrink-0">
+<button class="h-[24px] px-space-sm rounded-full bg-primary-container/15 hover:bg-primary-container/25 border border-primary-container/40 text-primary flex items-center gap-1.5 font-label-md text-label-md transition-all duration-150 active:scale-95">
+<span class="w-1.5 h-1.5 rounded-full bg-primary-container"></span>
+<span>Ask AI</span>
+</button>
+<button aria-label="Vault" class="w-7 h-7 rounded-full flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-variant/70 transition-all duration-150 active:scale-95">
+<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24">
+<rect height="11" rx="2" width="18" x="3" y="11"></rect>
+<path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+</svg>
+</button>
+<button aria-label="Extensions" class="w-7 h-7 rounded-full flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-variant/70 transition-all duration-150 active:scale-95">
+<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24">
+<path d="M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 1.998c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z"></path>
+</svg>
+</button>
+<button aria-label="DevTools Menu" class="w-7 h-7 rounded-full flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-variant/70 transition-all duration-150 active:scale-95">
+<svg class="w-3.5 h-3.5" fill="currentColor" viewbox="0 0 24 24">
+<circle cx="12" cy="5" r="1.8"></circle>
+<circle cx="12" cy="12" r="1.8"></circle>
+<circle cx="12" cy="19" r="1.8"></circle>
+</svg>
+</button>
+</div>
+</div>
+</header>
+<!-- Main Viewport: Full-Bleed Deep Obsidian Void -->
+<main class="relative flex-1 w-full bg-surface-container-lowest overflow-y-auto flex flex-col items-center justify-center px-space-xl py-space-lg">
+<!-- Subtle Ambient Radial Glow -->
+<div class="pointer-events-none absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[520px] h-[320px] rounded-full bg-primary-container/10 blur-[110px]"></div>
+<div class="pointer-events-none absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[360px] h-[240px] rounded-full bg-secondary-container/15 blur-[100px]"></div>
+<div class="relative z-10 w-full max-w-4xl flex flex-col items-center">
+<!-- Luminous 3D Wireframe Cyan-Violet Saturn-like Orbital Planet -->
+<div class="animate-float mb-space-md relative flex items-center justify-center">
+<svg class="w-36 h-28 drop-shadow-[0_0_24px_rgba(34,211,238,0.28)]" fill="none" viewbox="0 0 220 160" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<lineargradient gradientunits="userSpaceOnUse" id="planetGrad" x1="60" x2="160" y1="30" y2="130">
+<stop offset="0%" stop-color="#8aebff"></stop>
+<stop offset="55%" stop-color="#22d3ee"></stop>
+<stop offset="100%" stop-color="#d2bbff"></stop>
+</lineargradient>
+<lineargradient gradientunits="userSpaceOnUse" id="ringGrad" x1="20" x2="200" y1="80" y2="80">
+<stop offset="0%" stop-color="#22d3ee" stop-opacity="0.15"></stop>
+<stop offset="50%" stop-color="#8aebff" stop-opacity="0.9"></stop>
+<stop offset="100%" stop-color="#d2bbff" stop-opacity="0.2"></stop>
+</lineargradient>
+</defs>
+<!-- Back Orbital Ring -->
+<ellipse cx="110" cy="80" rx="88" ry="24" stroke="url(#ringGrad)" stroke-dasharray="4 3" stroke-width="1.2" transform="rotate(-16 110 80)"></ellipse>
+<ellipse cx="110" cy="80" rx="74" ry="19" stroke="#d2bbff" stroke-opacity="0.35" stroke-width="0.9" transform="rotate(-16 110 80)"></ellipse>
+<!-- Wireframe Sphere -->
+<circle cx="110" cy="80" fill="#10131d" fill-opacity="0.85" r="38" stroke="url(#planetGrad)" stroke-width="1.5"></circle>
+<ellipse cx="110" cy="80" rx="38" ry="14" stroke="#8aebff" stroke-opacity="0.35" stroke-width="0.9"></ellipse>
+<ellipse cx="110" cy="80" rx="16" ry="38" stroke="#d2bbff" stroke-opacity="0.35" stroke-width="0.9"></ellipse>
+<line stroke="#22d3ee" stroke-opacity="0.25" stroke-width="0.8" x1="72" x2="148" y1="80" y2="80"></line>
+<!-- Floating Crystalline Facets -->
+<polygon fill="#22d3ee" fill-opacity="0.25" points="38,54 46,48 50,58 41,62" stroke="#8aebff" stroke-width="1"></polygon>
+<polygon fill="#d2bbff" fill-opacity="0.25" points="174,98 184,92 186,104 176,107" stroke="#d2bbff" stroke-width="1"></polygon>
+<polygon fill="#73f1e4" fill-opacity="0.3" points="164,40 171,36 173,44 166,47" stroke="#73f1e4" stroke-width="0.9"></polygon>
+<circle cx="54" cy="112" fill="#8aebff" r="2.2"></circle>
+<circle cx="182" cy="56" fill="#d2bbff" r="1.8"></circle>
+</svg>
+</div>
+<!-- Title & Subtitle -->
+<h1 class="font-headline-lg text-headline-lg text-on-surface tracking-tight text-center">
+        TerminOS Browser
+      </h1>
+<p class="font-label-md text-label-md text-on-surface-variant mt-space-xs mb-space-xl text-center">
+        Pure Rust · Zero-Copy DOM · 0.0 MB Hibernation
+      </p>
+<!-- Sleek Frosted-Glass Centered AI / URL Search Bar -->
+<div class="w-full max-w-2xl h-12 rounded-xl bg-surface-container-low/80 backdrop-blur-xl border border-outline-variant/80 focus-within:border-primary-container focus-within:shadow-[0_0_24px_rgba(34,211,238,0.16)] flex items-center px-space-md gap-space-sm transition-all duration-150">
+<span class="material-symbols-outlined text-primary text-[20px]" data-icon="terminal">terminal</span>
+<input class="flex-1 bg-transparent border-0 p-0 focus:ring-0 font-body-lg text-body-lg text-on-surface placeholder-on-surface-variant/60" placeholder="Search the web, enter URL, or ask TerminOS AI..." type="text"/>
+<button class="h-8 px-space-lg rounded-lg bg-primary-container hover:bg-primary text-on-primary-fixed font-label-lg text-label-lg font-semibold shadow-[0_0_14px_rgba(34,211,238,0.28)] transition-all duration-150 active:scale-95">
+          Run
+        </button>
+</div>
+<!-- 4 Compact Pill Shortcuts -->
+<div class="flex flex-wrap items-center justify-center gap-space-sm mt-space-md mb-space-xl">
+<button class="px-space-md py-1 rounded-full bg-surface-container/70 hover:bg-surface-variant/80 border border-outline-variant/60 hover:border-primary/40 font-body-sm text-body-sm text-on-surface-variant hover:text-on-surface transition-all duration-150 active:scale-95">
+          Example.com
+        </button>
+<button class="px-space-md py-1 rounded-full bg-surface-container/70 hover:bg-surface-variant/80 border border-outline-variant/60 hover:border-primary/40 font-body-sm text-body-sm text-on-surface-variant hover:text-on-surface transition-all duration-150 active:scale-95">
+          Vault Autofill
+        </button>
+<button class="px-space-md py-1 rounded-full bg-surface-container/70 hover:bg-surface-variant/80 border border-outline-variant/60 hover:border-primary/40 font-body-sm text-body-sm text-on-surface-variant hover:text-on-surface transition-all duration-150 active:scale-95">
+          25-Tab Bench
+        </button>
+<button class="px-space-md py-1 rounded-full bg-surface-container/70 hover:bg-surface-variant/80 border border-outline-variant/60 hover:border-primary/40 font-body-sm text-body-sm text-on-surface-variant hover:text-on-surface transition-all duration-150 active:scale-95">
+          Rust Lang
+        </button>
+</div>
+<!-- 5 Sleek Quick-Launch Cards -->
+<div class="w-full grid grid-cols-5 gap-gutter">
+<!-- Card 1 -->
+<button class="group p-space-md rounded-xl bg-surface-container-low/75 backdrop-blur-md border border-outline-variant/60 hover:border-primary/50 hover:bg-surface-container-high/80 flex flex-col items-start gap-space-sm text-left transition-all duration-150 active:scale-95">
+<div class="w-8 h-8 rounded-lg bg-primary-container/15 border border-primary/30 flex items-center justify-center text-primary group-hover:shadow-[0_0_12px_rgba(34,211,238,0.2)]">
+<span class="material-symbols-outlined text-[18px]" data-icon="code">code</span>
+</div>
+<div>
+<div class="font-label-lg text-label-lg text-on-surface">GitHub</div>
+<div class="font-body-sm text-body-sm text-on-surface-variant">Repositories</div>
+</div>
+</button>
+<!-- Card 2 -->
+<button class="group p-space-md rounded-xl bg-surface-container-low/75 backdrop-blur-md border border-outline-variant/60 hover:border-primary/50 hover:bg-surface-container-high/80 flex flex-col items-start gap-space-sm text-left transition-all duration-150 active:scale-95">
+<div class="w-8 h-8 rounded-lg bg-tertiary-container/15 border border-tertiary/30 flex items-center justify-center text-tertiary group-hover:shadow-[0_0_12px_rgba(115,241,228,0.2)]">
+<span class="material-symbols-outlined text-[18px]" data-icon="memory">memory</span>
+</div>
+<div>
+<div class="font-label-lg text-label-lg text-on-surface">Crates.io</div>
+<div class="font-body-sm text-body-sm text-on-surface-variant">Rust Registry</div>
+</div>
+</button>
+<!-- Card 3 -->
+<button class="group p-space-md rounded-xl bg-surface-container-low/75 backdrop-blur-md border border-outline-variant/60 hover:border-primary/50 hover:bg-surface-container-high/80 flex flex-col items-start gap-space-sm text-left transition-all duration-150 active:scale-95">
+<div class="w-8 h-8 rounded-lg bg-secondary-container/25 border border-secondary/30 flex items-center justify-center text-secondary group-hover:shadow-[0_0_12px_rgba(210,187,255,0.2)]">
+<span class="material-symbols-outlined text-[18px]" data-icon="auto_awesome">auto_awesome</span>
+</div>
+<div>
+<div class="font-label-lg text-label-lg text-on-surface">AI Console</div>
+<div class="font-body-sm text-body-sm text-on-surface-variant">Local LLM</div>
+</div>
+</button>
+<!-- Card 4 -->
+<button class="group p-space-md rounded-xl bg-surface-container-low/75 backdrop-blur-md border border-outline-variant/60 hover:border-primary/50 hover:bg-surface-container-high/80 flex flex-col items-start gap-space-sm text-left transition-all duration-150 active:scale-95">
+<div class="w-8 h-8 rounded-lg bg-primary-container/15 border border-primary/30 flex items-center justify-center text-primary group-hover:shadow-[0_0_12px_rgba(34,211,238,0.2)]">
+<span class="material-symbols-outlined text-[18px]" data-icon="shield">shield</span>
+</div>
+<div>
+<div class="font-label-lg text-label-lg text-on-surface">Vault</div>
+<div class="font-body-sm text-body-sm text-on-surface-variant">Zero-Knowledge</div>
+</div>
+</button>
+<!-- Card 5 -->
+<button class="group p-space-md rounded-xl bg-surface-container-low/75 backdrop-blur-md border border-outline-variant/60 hover:border-primary/50 hover:bg-surface-container-high/80 flex flex-col items-start gap-space-sm text-left transition-all duration-150 active:scale-95">
+<div class="w-8 h-8 rounded-lg bg-tertiary-container/15 border border-tertiary/30 flex items-center justify-center text-tertiary group-hover:shadow-[0_0_12px_rgba(115,241,228,0.2)]">
+<span class="material-symbols-outlined text-[18px]" data-icon="speed">speed</span>
+</div>
+<div>
+<div class="font-label-lg text-label-lg text-on-surface">Telemetry</div>
+<div class="font-body-sm text-body-sm text-on-surface-variant">Engine Stats</div>
+</div>
+</button>
+</div>
+</div>
+</main>
+<!-- Minimal Sleek 20px Bottom Status Bar (Footer) -->
+<footer class="h-[20px] bg-surface-container-lowest dark:bg-surface-container-lowest border-t border-outline-variant dark:border-outline-variant flex justify-between items-center w-full px-space-md shrink-0 select-none">
+<div class="flex items-center gap-space-md">
+<span class="font-label-sm text-label-sm text-primary dark:text-primary">TerminOS v2.4.0-rust • RAM: 42MB • Engine: Quantum</span>
+<div class="hidden sm:flex items-center gap-space-md">
+<a class="font-label-sm text-label-sm text-on-surface-variant dark:text-on-surface-variant hover:text-on-surface dark:hover:text-on-surface transition-all duration-150 active:scale-95" href="#">Telemetry</a>
+<a class="font-label-sm text-label-sm text-tertiary hover:text-on-surface dark:hover:text-on-surface transition-all duration-150 active:scale-95" href="#">AdBlock: Active</a>
+<a class="font-label-sm text-label-sm text-on-surface-variant dark:text-on-surface-variant hover:text-on-surface dark:hover:text-on-surface transition-all duration-150 active:scale-95" href="#">Extensions</a>
+</div>
+</div>
+<div class="font-label-sm text-label-sm text-on-surface-variant">
+      Portable: D:\projects\TerminOS-Browser
+    </div>
+</footer>
+</body></html>
