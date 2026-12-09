@@ -1,0 +1,14 @@
+[package]
+name = "terminos-browser"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+browser-core = { workspace = true }
+browser-net = { workspace = true }
+browser-dom = { workspace = true }
+browser-tabs = { workspace = true }
+browser-vault = { workspace = true }
+browser-extensions = { workspace = true }
+browser-ui = { workspace = true }

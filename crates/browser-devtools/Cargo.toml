@@ -1,0 +1,13 @@
+[package]
+name = "browser-devtools"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+browser-core = { workspace = true }
+browser-dom = { workspace = true }
+browser-js = { workspace = true }
+browser-net = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }

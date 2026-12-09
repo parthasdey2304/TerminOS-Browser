@@ -1,0 +1,31 @@
+name: CI & Security Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  rust-test-and-security:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable-x86_64-pc-windows-gnu
+      - name: Check workspace
+        run: cargo check --workspace
+      - name: Run workspace tests
+        run: cargo test --workspace
+      - name: Scan for accidental secret patterns
+        shell: pwsh
+        run: |
+          $hits = Get-ChildItem -Path crates -Recurse -Filter *.rs | Select-String -Pattern 'TerminOS-ZeroCopy-Pass|hunter2|ultra-secret|bench-secret|eyJhbGci'
+          if ($hits) {
+            $hits | ForEach-Object { Write-Error "$($_.Path):$($_.LineNumber): $($_.Line)" }
+            exit 1
+          }
