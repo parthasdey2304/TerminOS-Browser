@@ -210,9 +210,11 @@ pub fn sample_process_rss_bytes() -> u64 {
 /// Execution tier profiling contract for the JS engine (`browser-js`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TierLevel {
-    /// Pure bytecode interpreter baseline (zero JIT codegen memory overhead).
+    /// Cranelift pure-Rust native JIT compiler (Tier 1 fast path tried first).
+    JitCompiled,
+    /// Pure bytecode interpreter & compiled Script/CodeBlock cache fallback.
     BytecodeBaseline,
-    /// Hot loop detected and flagged for selective optimization.
+    /// Hot loop detected and promoted cleanly.
     HotProfiled,
     /// Inactive tab: cached bytecode/JIT buffers purged.
     ColdPurged,

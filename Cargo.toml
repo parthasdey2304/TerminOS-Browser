@@ -18,6 +18,12 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.test]
+debug = "line-tables-only"
+
 [workspace.dependencies]
 # Core & Async
 tokio = { version = "1.49", features = ["full"] }
@@ -36,8 +42,13 @@ slotmap = { version = "1.1.1", features = ["serde"] }
 lasso = { version = "0.7.3", features = ["multi-threaded"] }
 taffy = "0.16.1"
 
-# JS Engine (Phase 4)
+# JS Engine (Phase 4: JIT-first Cranelift + Boa Bytecode fallback)
 boa_engine = "0.22.0"
+cranelift-codegen = "0.138.1"
+cranelift-jit = "0.138.1"
+cranelift-module = "0.138.1"
+cranelift-frontend = "0.138.1"
+cranelift-native = "0.138.1"
 
 # Network, AdBlock & Disk Storage (Phase 2)
 reqwest = { version = "0.13.5", default-features = false, features = ["native-tls", "charset", "http2", "gzip", "deflate", "cookies", "json"] }

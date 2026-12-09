@@ -283,13 +283,16 @@ impl DomArena {
         styles
     }
 
-    /// Extracts `<link rel="stylesheet" href="...">` href values in document order.
+    /// Extracts `<link rel="stylesheet" href="...">` (and preload styles) in document order.
     pub fn extract_stylesheet_links(&self) -> Vec<String> {
         let mut links = Vec::new();
         for key in self.preorder_elements() {
             if self.tag_name(key) == Some("link") {
                 let rel = self.attr(key, "rel").unwrap_or("").to_ascii_lowercase();
-                if rel.split_whitespace().any(|r| r == "stylesheet") {
+                let as_attr = self.attr(key, "as").unwrap_or("").to_ascii_lowercase();
+                let is_style = rel.split_whitespace().any(|r| r == "stylesheet")
+                    || (rel.split_whitespace().any(|r| r == "preload") && as_attr == "style");
+                if is_style {
                     if let Some(href) = self.attr(key, "href") {
                         let trimmed = href.trim();
                         if !trimmed.is_empty() && !links.contains(&trimmed.to_string()) {
@@ -300,6 +303,22 @@ impl DomArena {
             }
         }
         links
+    }
+
+    /// Extracts external `<script src="...">` URLs in document order.
+    pub fn extract_script_urls(&self) -> Vec<String> {
+        let mut urls = Vec::new();
+        for key in self.preorder_elements() {
+            if self.tag_name(key) == Some("script") {
+                if let Some(src) = self.attr(key, "src") {
+                    let trimmed = src.trim();
+                    if !trimmed.is_empty() && !urls.contains(&trimmed.to_string()) {
+                        urls.push(trimmed.to_string());
+                    }
+                }
+            }
+        }
+        urls
     }
 
     /// Extracts `<img src="...">` URLs (excluding huge inline data URIs except SVG/small).
