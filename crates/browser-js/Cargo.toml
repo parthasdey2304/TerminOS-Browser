@@ -1,0 +1,12 @@
+[package]
+name = "browser-js"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+browser-core = { workspace = true }
+browser-dom = { workspace = true }
+serde = { workspace = true }
+boa_engine = { workspace = true }
+slotmap = { workspace = true }

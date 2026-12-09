@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "uBlock Pure (TerminOS MV3)",
+  "version": "1.4.2",
+  "description": "Ultra-lightweight Manifest V3 network shield paired with TerminOS adblock crate.",
+  "permissions": ["declarativeNetRequest", "storage", "activeTab"],
+  "host_permissions": ["<all_urls>"],
+  "action": {
+    "default_title": "uBlock Pure Shield",
+    "default_popup": "popup.html"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "TerminOS Page Inspector Helper",
+  "version": "1.0.0",
+  "description": "DevTools bridge extension highlighting form inputs and memory telemetry.",
+  "permissions": ["activeTab", "storage"],
+  "host_permissions": ["<all_urls>"],
+  "action": {
+    "default_title": "Page Helper",
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
