@@ -13,9 +13,12 @@ jobs:
   rust-test-and-security:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.head_ref || github.ref }}
+      - name: Checkout repository (SHA-256 compatible)
+        shell: pwsh
+        run: |
+          $branch = "${{ github.head_ref }}"
+          if (-not $branch) { $branch = "${{ github.ref_name }}" }
+          git clone --depth=1 --branch "$branch" "${{ github.server_url }}/${{ github.repository }}.git" .
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: stable-x86_64-pc-windows-gnu
