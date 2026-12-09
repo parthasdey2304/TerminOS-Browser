@@ -4,6 +4,7 @@
 
 pub mod icons;
 pub mod orbital3d;
+pub mod svg_paint;
 pub mod theme;
 
 use browser_core::{
@@ -146,6 +147,7 @@ pub struct TerminOsApp {
     pub bookmarked_urls: Vec<String>,
     pub input_buffers: HashMap<String, String>,
     pub image_textures: HashMap<String, TextureHandle>,
+    pub svg_textures: HashMap<u64, TextureHandle>,
     pub requested_subresources: HashSet<String>,
     pub last_viewport_width: f32,
     fetch_tx: mpsc::Sender<FetchResultMsg>,
@@ -253,6 +255,7 @@ impl TerminOsApp {
             bookmarked_urls,
             input_buffers: HashMap::new(),
             image_textures: HashMap::new(),
+            svg_textures: HashMap::new(),
             requested_subresources: HashSet::new(),
             last_viewport_width: 1280.0,
             fetch_tx,
@@ -369,24 +372,51 @@ impl TerminOsApp {
             return;
         }
 
-        let net = Arc::clone(&self.net);
-        let tx = self.fetch_tx.clone();
-        let ctx_wake = self.egui_ctx.clone();
         let url_clone = normalized.to_string();
         self.status_toast = Some(format!("Loading {url_clone}..."));
-        self.tokio_rt.spawn(async move {
-            let req = OutgoingRequest {
-                url: url_clone.clone(),
-                source_url: "terminos://home".into(),
-                kind: ResourceKind::Document,
-                method: "GET".into(),
-            };
-            let doc_resp = match net.fetch(req, false).await {
+        let req = OutgoingRequest {
+            url: url_clone.clone(),
+            source_url: "terminos://home".into(),
+            kind: ResourceKind::Document,
+            method: "GET".into(),
+        };
+        Self::spawn_http_document_task(
+            Arc::clone(&self.net),
+            &self.tokio_rt,
+            self.fetch_tx.clone(),
+            self.egui_ctx.clone(),
+            tab_id,
+            vp_w,
+            req,
+            None,
+            Vec::new(),
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn spawn_http_document_task(
+        net: Arc<NetworkPipeline>,
+        tokio_rt: &tokio::runtime::Runtime,
+        tx: mpsc::Sender<FetchResultMsg>,
+        ctx_wake: egui::Context,
+        tab_id: TabId,
+        vp_w: f32,
+        req: OutgoingRequest,
+        req_body: Option<Vec<u8>>,
+        extra_headers: Vec<(String, String)>,
+    ) {
+        let fallback_url = req.url.clone();
+        let bypass_cache = !req.method.eq_ignore_ascii_case("GET") || req_body.is_some();
+        tokio_rt.spawn(async move {
+            let doc_resp = match net
+                .fetch_with_body(req, bypass_cache, req_body, extra_headers)
+                .await
+            {
                 Ok(d) => d,
                 Err(err) => {
                     let _ = tx.send(FetchResultMsg::Error {
                         tab_id,
-                        url: url_clone,
+                        url: fallback_url,
                         message: err.to_string(),
                     });
                     ctx_wake.request_repaint();
@@ -400,7 +430,7 @@ impl TerminOsApp {
 
             // Fetch external CSS stylesheets and external <script src="..."> concurrently in parallel
             let mut css_set = tokio::task::JoinSet::new();
-            for href in dom_doc.stylesheet_urls.iter().take(8) {
+            for href in dom_doc.stylesheet_urls.iter().take(14) {
                 let resolved = resolve_href(&final_url, href);
                 let net_c = Arc::clone(&net);
                 let src_u = final_url.clone();
@@ -420,7 +450,7 @@ impl TerminOsApp {
             }
 
             let mut js_set = tokio::task::JoinSet::new();
-            for src in dom_doc.script_urls.iter().take(8) {
+            for src in dom_doc.script_urls.iter().take(10) {
                 let resolved = resolve_href(&final_url, src);
                 let net_c = Arc::clone(&net);
                 let src_u = final_url.clone();
@@ -503,6 +533,120 @@ impl TerminOsApp {
         });
     }
 
+    fn submit_form_to_backend(
+        &mut self,
+        current_url: &str,
+        form_key: Option<String>,
+        raw_action: &str,
+        raw_method: &str,
+    ) {
+        let active_id = self.tabs.active_tab;
+        let vp_w = self.last_viewport_width.max(720.0);
+        let mut pairs: Vec<(String, String)> = Vec::new();
+
+        if let Some(tab) = self.tabs.active() {
+            if let Some(doc) = &tab.dom {
+                for h in &doc.hidden_form_inputs {
+                    if form_key.is_none() || h.form_key == form_key {
+                        pairs.push((h.name.clone(), h.value.clone()));
+                    }
+                }
+                for b in &doc.layout_boxes {
+                    if let PaintKind::Input {
+                        name,
+                        form_key: inp_fk,
+                        value,
+                        ..
+                    } = &b.kind
+                    {
+                        if !name.is_empty() && (form_key.is_none() || *inp_fk == form_key) {
+                            let val = self
+                                .input_buffers
+                                .get(&b.node_key)
+                                .cloned()
+                                .unwrap_or_else(|| value.clone());
+                            pairs.push((name.clone(), val));
+                        }
+                    }
+                }
+            }
+        }
+
+        let target_action = if raw_action.trim().is_empty() {
+            current_url.to_string()
+        } else {
+            resolve_href(current_url, raw_action)
+        };
+
+        let mut ser = url::form_urlencoded::Serializer::new(String::new());
+        for (k, v) in &pairs {
+            ser.append_pair(k, v);
+        }
+        let encoded = ser.finish();
+        let method_upper = if raw_method.eq_ignore_ascii_case("post") {
+            "POST".to_string()
+        } else {
+            "GET".to_string()
+        };
+
+        if target_action.starts_with("terminos://") {
+            self.navigate_active_to(&target_action);
+            return;
+        }
+
+        if method_upper == "POST" {
+            self.status_toast = Some(format!("Submitting POST -> {target_action}..."));
+            let origin_hdr = url::Url::parse(current_url)
+                .ok()
+                .map(|u| {
+                    format!(
+                        "{}://{}",
+                        u.scheme(),
+                        u.host_str().unwrap_or("")
+                    )
+                })
+                .unwrap_or_default();
+            let mut headers = vec![
+                (
+                    "Content-Type".to_string(),
+                    "application/x-www-form-urlencoded".to_string(),
+                ),
+                ("Referer".to_string(), current_url.to_string()),
+            ];
+            if !origin_hdr.is_empty() {
+                headers.push(("Origin".to_string(), origin_hdr));
+            }
+            let req = OutgoingRequest {
+                url: target_action.clone(),
+                source_url: current_url.to_string(),
+                kind: ResourceKind::Document,
+                method: "POST".into(),
+            };
+            self.input_buffers.clear();
+            Self::spawn_http_document_task(
+                Arc::clone(&self.net),
+                &self.tokio_rt,
+                self.fetch_tx.clone(),
+                self.egui_ctx.clone(),
+                active_id,
+                vp_w,
+                req,
+                Some(encoded.into_bytes()),
+                headers,
+            );
+        } else {
+            let get_url = if encoded.is_empty() {
+                target_action
+            } else if target_action.contains('?') {
+                format!("{target_action}&{encoded}")
+            } else {
+                format!("{target_action}?{encoded}")
+            };
+            self.input_buffers.clear();
+            self.navigate_active_to(&get_url);
+        }
+    }
+
     fn navigate_history_step(&mut self, delta: isize) {
         let mut load_pair: Option<(TabId, String)> = None;
         if let Some(tab) = self.tabs.active_mut() {
@@ -574,7 +718,15 @@ impl TerminOsApp {
                     js.eval_batch_on_document(&all_scripts, &mut doc, vp_w);
 
                     if let Some(tab) = self.tabs.tabs.iter_mut().find(|t| t.id == tab_id) {
+                        let prev_url = tab.url.clone();
                         tab.load_prepared_document(*doc, Some(js));
+                        if tab.id == self.tabs.active_tab {
+                            self.omnibox_text = url.clone();
+                            if prev_url != url && tab.history.last() != Some(&url) {
+                                tab.history.push(url.clone());
+                                tab.history_index = tab.history.len().saturating_sub(1);
+                            }
+                        }
                     }
 
                     let src_lbl = if from_cache { "cache" } else { "network" };
@@ -667,6 +819,7 @@ impl TerminOsApp {
                 }
                 AgentUiCommand::Click { target, reply } => {
                     let mut clicked_url: Option<String> = None;
+                    let mut submit_btn: Option<(String, Option<String>, String, String)> = None;
                     if let Some(tab) = self.tabs.active() {
                         if let Some(doc) = &tab.dom {
                             let snap = doc.to_terminal_snapshot();
@@ -682,6 +835,30 @@ impl TerminOsApp {
                                     .find(|l| l.text.to_ascii_lowercase().contains(&needle))
                                 {
                                     clicked_url = Some(resolve_href(&tab.url, &link.href));
+                                } else {
+                                    for b in &doc.layout_boxes {
+                                        if let PaintKind::Button {
+                                            label,
+                                            form_key,
+                                            action,
+                                            method,
+                                            is_submit,
+                                            ..
+                                        } = &b.kind
+                                        {
+                                            if label.to_ascii_lowercase().contains(&needle) {
+                                                if *is_submit || !action.is_empty() {
+                                                    submit_btn = Some((
+                                                        tab.url.clone(),
+                                                        form_key.clone(),
+                                                        action.clone(),
+                                                        method.clone(),
+                                                    ));
+                                                }
+                                                break;
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -689,6 +866,9 @@ impl TerminOsApp {
                     if let Some(u) = clicked_url {
                         self.navigate_active_to(&u);
                         let _ = reply.send(json!({ "ok": true, "navigated_to": u }));
+                    } else if let Some((cur_u, fk, act, meth)) = submit_btn {
+                        self.submit_form_to_backend(&cur_u, fk, &act, &meth);
+                        let _ = reply.send(json!({ "ok": true, "submitted_to": act }));
                     } else {
                         let _ = reply.send(json!({ "ok": false, "error": format!("Target '{target}' not found") }));
                     }
@@ -2026,6 +2206,8 @@ impl TerminOsApp {
     fn draw_rendered_dom_viewport(&mut self, ui: &mut egui::Ui, url: &str) {
         let mut clicked_link: Option<String> = None;
         let mut autofill_requested: Option<DetectedLoginForm> = None;
+        let mut form_submit_req: Option<(Option<String>, String, String)> = None;
+        let mut button_js_click: Option<String> = None;
 
         let detected_forms: Vec<DetectedLoginForm> = self
             .tabs
@@ -2306,7 +2488,39 @@ impl TerminOsApp {
                                 });
                             }
                         }
+                        PaintKind::Svg { vb_w, vb_h, paths } => {
+                            let c = b.style.color;
+                            let fg_col = if page_is_dark && c.luma() < 90.0 {
+                                Color32::from_rgb(230, 237, 243)
+                            } else {
+                                Color32::from_rgba_unmultiplied(c.r, c.g, c.b, c.a)
+                            };
+                            let key = svg_paint::svg_cache_key(*vb_w, *vb_h, paths, fg_col);
+                            if !self.svg_textures.contains_key(&key) {
+                                if let Some(tex) = svg_paint::rasterize_svg_texture(
+                                    ui.ctx(),
+                                    key,
+                                    *vb_w,
+                                    *vb_h,
+                                    paths,
+                                    fg_col,
+                                    box_rect.width(),
+                                    box_rect.height(),
+                                ) {
+                                    self.svg_textures.insert(key, tex);
+                                }
+                            }
+                            if let Some(tex) = self.svg_textures.get(&key) {
+                                ui.painter().image(
+                                    tex.id(),
+                                    box_rect,
+                                    Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                                    Color32::WHITE,
+                                );
+                            }
+                        }
                         PaintKind::Input {
+                            form_key,
                             placeholder,
                             value,
                             is_password,
@@ -2316,43 +2530,92 @@ impl TerminOsApp {
                                 .input_buffers
                                 .entry(b.node_key.clone())
                                 .or_insert_with(|| value.clone());
-                            if !value.is_empty() && buf != value {
+                            if !value.is_empty() && buf.is_empty() {
                                 *buf = value.clone();
                             }
                             let draw_rect = Rect::from_min_size(
                                 box_rect.min,
-                                Vec2::new(box_rect.width().clamp(160.0, 420.0), 32.0),
+                                Vec2::new(box_rect.width().max(180.0), 32.0),
                             );
-                            ui.put(
-                                draw_rect,
-                                egui::TextEdit::singleline(buf)
-                                    .password(*is_password)
-                                    .hint_text(placeholder),
-                            );
+                            let resp = ui
+                                .scope_builder(UiBuilder::new().max_rect(draw_rect), |ui| {
+                                    if !page_is_dark {
+                                        let v = ui.visuals_mut();
+                                        v.extreme_bg_color = Color32::WHITE;
+                                        v.override_text_color = Some(Color32::from_rgb(31, 35, 40));
+                                        v.widgets.inactive.bg_fill = Color32::WHITE;
+                                        v.widgets.inactive.bg_stroke =
+                                            Stroke::new(1.0, Color32::from_rgb(209, 217, 224));
+                                        v.widgets.hovered.bg_stroke =
+                                            Stroke::new(1.0, Color32::from_rgb(9, 105, 218));
+                                        v.widgets.active.bg_stroke =
+                                            Stroke::new(1.5, Color32::from_rgb(9, 105, 218));
+                                    }
+                                    ui.add_sized(
+                                        draw_rect.size(),
+                                        egui::TextEdit::singleline(buf)
+                                            .password(*is_password)
+                                            .hint_text(placeholder),
+                                    )
+                                })
+                                .inner;
+                            if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                                if let Some(fk) = form_key {
+                                    // Trigger parent form submit when pressing Enter inside input
+                                    form_submit_req = Some((
+                                        Some(fk.clone()),
+                                        String::new(),
+                                        "post".into(),
+                                    ));
+                                }
+                            }
                         }
-                        PaintKind::Button { label } => {
+                        PaintKind::Button {
+                            label,
+                            form_key,
+                            action,
+                            method,
+                            onclick,
+                            is_submit,
+                        } => {
                             if !label.is_empty() {
-                                let bg = b.style.background.unwrap_or(browser_dom::RgbaColor::new(
-                                    246, 248, 250, 255,
-                                ));
-                                let fg = b.style.color;
-                                let border = b
-                                    .style
-                                    .border_color
-                                    .unwrap_or(browser_dom::RgbaColor::new(208, 215, 222, 255));
-                                let draw_rect = Rect::from_min_size(
-                                    box_rect.min,
-                                    Vec2::new(
-                                        box_rect.width().clamp(64.0, 260.0),
-                                        box_rect.height().clamp(28.0, 40.0),
-                                    ),
-                                );
-                                let clicked = ui
-                                    .put(
+                                let clicked = if b.style.is_link_button {
+                                    let col = Color32::from_rgba_unmultiplied(
+                                        b.style.color.r,
+                                        b.style.color.g,
+                                        b.style.color.b,
+                                        b.style.color.a,
+                                    );
+                                    let draw_rect = Rect::from_min_size(
+                                        box_rect.min,
+                                        Vec2::new(box_rect.width().max(60.0), box_rect.height().max(20.0)),
+                                    );
+                                    ui.scope_builder(UiBuilder::new().max_rect(draw_rect), |ui| {
+                                        ui.link(RichText::new(label).size(12.0).color(col))
+                                            .clicked()
+                                    })
+                                    .inner
+                                } else {
+                                    let bg = b.style.background.unwrap_or(browser_dom::RgbaColor::new(
+                                        246, 248, 250, 255,
+                                    ));
+                                    let fg = b.style.color;
+                                    let border = b
+                                        .style
+                                        .border_color
+                                        .unwrap_or(browser_dom::RgbaColor::new(209, 217, 224, 255));
+                                    let draw_rect = Rect::from_min_size(
+                                        box_rect.min,
+                                        Vec2::new(
+                                            box_rect.width().max(72.0),
+                                            box_rect.height().clamp(30.0, 42.0),
+                                        ),
+                                    );
+                                    ui.put(
                                         draw_rect,
                                         egui::Button::new(
                                             RichText::new(label)
-                                                .size(12.5)
+                                                .size(13.0)
                                                 .strong()
                                                 .color(Color32::from_rgba_unmultiplied(
                                                     fg.r, fg.g, fg.b, fg.a,
@@ -2369,9 +2632,20 @@ impl TerminOsApp {
                                         ))
                                         .corner_radius(CornerRadius::same(6)),
                                     )
-                                    .clicked();
+                                    .clicked()
+                                };
                                 if clicked {
-                                    self.status_toast = Some(format!("Action clicked: {label}"));
+                                    if *is_submit || !action.is_empty() {
+                                        form_submit_req = Some((
+                                            form_key.clone(),
+                                            action.clone(),
+                                            method.clone(),
+                                        ));
+                                    } else if let Some(script) = onclick {
+                                        button_js_click = Some(script.clone());
+                                    } else {
+                                        self.status_toast = Some(format!("Clicked: {label}"));
+                                    }
                                 }
                             }
                         }
@@ -2386,6 +2660,17 @@ impl TerminOsApp {
                         let vw = self.last_viewport_width.max(720.0);
                         match vault.detect_and_autofill(doc, &self.biometric_gate, vw) {
                             Ok(Some((filled, BiometricOutcome::Verified { method }))) => {
+                                if let Some(u_node) = filled.username_node {
+                                    let u_key = format!("[{:?}]", slotmap::Key::data(&u_node));
+                                    self.input_buffers
+                                        .insert(u_key, filled.username_value.clone());
+                                }
+                                let p_key = format!(
+                                    "[{:?}]",
+                                    slotmap::Key::data(&filled.password_node)
+                                );
+                                self.input_buffers
+                                    .insert(p_key, filled.password_value.clone());
                                 self.status_toast = Some(format!(
                                     "Autofilled {} via {method}",
                                     filled.username_value
@@ -2400,6 +2685,46 @@ impl TerminOsApp {
                     }
                 }
             }
+        }
+
+        if let Some(script) = button_js_click {
+            let vw = self.last_viewport_width.max(720.0);
+            if let Some(tab) = self.tabs.active_mut() {
+                if let (Some(doc), Some(js)) = (tab.dom.as_mut(), tab.js.as_mut()) {
+                    let _ = js.eval_on_document(&script, doc, vw);
+                    tab.recalculate_footprint();
+                }
+            }
+        }
+
+        if let Some((fk, raw_action, raw_method)) = form_submit_req {
+            // If Enter pressed in input without explicit action, resolve enclosing form's action/method
+            let (resolved_action, resolved_method) = if raw_action.is_empty() {
+                self.tabs
+                    .active()
+                    .and_then(|t| t.dom.as_ref())
+                    .and_then(|d| {
+                        d.layout_boxes.iter().find_map(|lb| {
+                            if let PaintKind::Button {
+                                form_key: b_fk,
+                                action,
+                                method,
+                                is_submit: true,
+                                ..
+                            } = &lb.kind
+                            {
+                                if *b_fk == fk {
+                                    return Some((action.clone(), method.clone()));
+                                }
+                            }
+                            None
+                        })
+                    })
+                    .unwrap_or((raw_action, raw_method))
+            } else {
+                (raw_action, raw_method)
+            };
+            self.submit_form_to_backend(url, fk, &resolved_action, &resolved_method);
         }
 
         if let Some(href) = clicked_link {

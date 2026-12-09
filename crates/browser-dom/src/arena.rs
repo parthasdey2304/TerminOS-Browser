@@ -283,7 +283,7 @@ impl DomArena {
         styles
     }
 
-    /// Extracts `<link rel="stylesheet" href="...">` (and preload styles) in document order.
+    /// Extracts `<link rel="stylesheet" href="...">` hrefs, filtering out dark/high-contrast alternate theme duplicates.
     pub fn extract_stylesheet_links(&self) -> Vec<String> {
         let mut links = Vec::new();
         for key in self.preorder_elements() {
@@ -295,7 +295,14 @@ impl DomArena {
                 if is_style {
                     if let Some(href) = self.attr(key, "href") {
                         let trimmed = href.trim();
-                        if !trimmed.is_empty() && !links.contains(&trimmed.to_string()) {
+                        let lower = trimmed.to_ascii_lowercase();
+                        // Skip alternate dark / high-contrast / colorblind theme sheets when loading base styles
+                        let is_alt_theme = lower.contains("/dark-")
+                            || lower.contains("/dark_")
+                            || lower.contains("high_contrast")
+                            || lower.contains("colorblind")
+                            || lower.contains("tritanopia");
+                        if !trimmed.is_empty() && !is_alt_theme && !links.contains(&trimmed.to_string()) {
                             links.push(trimmed.to_string());
                         }
                     }
@@ -303,6 +310,17 @@ impl DomArena {
             }
         }
         links
+    }
+
+    pub fn find_ancestor_tag(&self, key: NodeKey, tag: &str) -> Option<NodeKey> {
+        let mut cur = self.nodes.get(key).and_then(|n| n.parent);
+        while let Some(p) = cur {
+            if self.tag_name(p) == Some(tag) {
+                return Some(p);
+            }
+            cur = self.nodes.get(p).and_then(|n| n.parent);
+        }
+        None
     }
 
     /// Extracts external `<script src="...">` URLs in document order.
