@@ -283,6 +283,65 @@ impl DomArena {
         styles
     }
 
+    /// Extracts `<link rel="stylesheet" href="...">` href values in document order.
+    pub fn extract_stylesheet_links(&self) -> Vec<String> {
+        let mut links = Vec::new();
+        for key in self.preorder_elements() {
+            if self.tag_name(key) == Some("link") {
+                let rel = self.attr(key, "rel").unwrap_or("").to_ascii_lowercase();
+                if rel.split_whitespace().any(|r| r == "stylesheet") {
+                    if let Some(href) = self.attr(key, "href") {
+                        let trimmed = href.trim();
+                        if !trimmed.is_empty() && !links.contains(&trimmed.to_string()) {
+                            links.push(trimmed.to_string());
+                        }
+                    }
+                }
+            }
+        }
+        links
+    }
+
+    /// Extracts `<img src="...">` URLs (excluding huge inline data URIs except SVG/small).
+    pub fn extract_image_urls(&self) -> Vec<String> {
+        let mut imgs = Vec::new();
+        for key in self.preorder_elements() {
+            if self.tag_name(key) == Some("img") {
+                if let Some(src) = self.attr(key, "src") {
+                    let trimmed = src.trim();
+                    if !trimmed.is_empty()
+                        && !trimmed.starts_with("data:")
+                        && !imgs.contains(&trimmed.to_string())
+                    {
+                        imgs.push(trimmed.to_string());
+                    }
+                }
+            }
+        }
+        imgs
+    }
+
+    pub fn has_class(&self, key: NodeKey, class_name: &str) -> bool {
+        let Some(spur) = self.interner.get(class_name) else {
+            return false;
+        };
+        matches!(
+            self.nodes.get(key).map(|n| &n.kind),
+            Some(NodeKind::Element(el)) if el.classes.contains(&spur)
+        )
+    }
+
+    pub fn has_ancestor_tag(&self, key: NodeKey, tag: &str) -> bool {
+        let mut cur = self.nodes.get(key).and_then(|n| n.parent);
+        while let Some(p) = cur {
+            if self.tag_name(p) == Some(tag) {
+                return true;
+            }
+            cur = self.nodes.get(p).and_then(|n| n.parent);
+        }
+        false
+    }
+
     /// Extracts inline `<script>` blocks in document order for `browser-js` execution.
     pub fn extract_script_blocks(&self) -> Vec<String> {
         let mut scripts = Vec::new();

@@ -871,6 +871,7 @@ dependencies = [
  "eframe",
  "egui",
  "image",
+ "serde",
  "serde_json",
  "tokio",
  "url",
@@ -4776,10 +4777,17 @@ dependencies = [
  "browser-core",
  "browser-dom",
  "browser-extensions",
+ "browser-js",
  "browser-net",
  "browser-tabs",
  "browser-ui",
  "browser-vault",
+ "hex",
+ "rand 0.9.5",
+ "serde",
+ "serde_json",
+ "tokio",
+ "url",
 ]
 
 [[package]]

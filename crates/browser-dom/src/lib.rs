@@ -6,7 +6,7 @@ pub mod layout;
 
 pub use arena::{DomArena, DomNode, ElementData, NodeKind};
 pub use css::{ComputedStyle, CssDisplay, CssFlexDirection, RgbaColor, Stylesheet};
-pub use layout::{compute_layout, LayoutBox, LayoutEngineResult, PaintKind};
+pub use layout::{compute_layout, compute_layout_with_theme, LayoutBox, LayoutEngineResult, PaintKind};
 
 use browser_core::TabMemoryFootprint;
 use serde::{Deserialize, Serialize};
@@ -45,28 +45,67 @@ pub struct DetectedLoginForm {
     pub password_value: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TerminalLink {
+    pub index: usize,
+    pub text: String,
+    pub href: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TerminalInput {
+    pub node_key: String,
+    pub input_type: String,
+    pub placeholder: String,
+    pub value: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TerminalPageSnapshot {
+    pub url: String,
+    pub title: String,
+    pub text_lines: Vec<String>,
+    pub links: Vec<TerminalLink>,
+    pub inputs: Vec<TerminalInput>,
+    pub buttons: Vec<String>,
+}
+
 /// Complete arena-backed document owning parsed DOM, stylesheets, Taffy layout boxes, and scripts.
 pub struct DomDocument {
     pub url: String,
     pub title: String,
     pub arena: DomArena,
     pub stylesheets: Vec<Stylesheet>,
+    pub stylesheet_urls: Vec<String>,
+    pub image_urls: Vec<String>,
     pub layout_boxes: Vec<LayoutBox>,
     pub inspector_summaries: Vec<DomNodeSummary>,
     pub layout_tree_bytes: usize,
+    pub page_background: RgbaColor,
+    pub document_height: f32,
     pub inline_scripts: Vec<String>,
 }
 
 impl DomDocument {
     pub fn empty(url: impl Into<String>, title: impl Into<String>) -> Self {
+        let u = url.into();
+        let dark = u.starts_with("terminos://");
         Self {
-            url: url.into(),
+            url: u,
             title: title.into(),
             arena: DomArena::default(),
             stylesheets: Vec::new(),
+            stylesheet_urls: Vec::new(),
+            image_urls: Vec::new(),
             layout_boxes: Vec::new(),
             inspector_summaries: Vec::new(),
             layout_tree_bytes: 0,
+            page_background: if dark {
+                RgbaColor::new(6, 9, 19, 255)
+            } else {
+                RgbaColor::new(255, 255, 255, 255)
+            },
+            document_height: 320.0,
             inline_scripts: Vec::new(),
         }
     }
@@ -81,27 +120,116 @@ impl DomDocument {
             .iter()
             .map(|css| Stylesheet::parse(css))
             .collect();
+        let stylesheet_urls = arena.extract_stylesheet_links();
+        let image_urls = arena.extract_image_urls();
         let inline_scripts = arena.extract_script_blocks();
+        let dark = url_str.starts_with("terminos://");
 
         let mut doc = Self {
             url: url_str,
             title,
             arena,
             stylesheets,
+            stylesheet_urls,
+            image_urls,
             layout_boxes: Vec::new(),
             inspector_summaries: Vec::new(),
             layout_tree_bytes: 0,
+            page_background: if dark {
+                RgbaColor::new(6, 9, 19, 255)
+            } else {
+                RgbaColor::new(255, 255, 255, 255)
+            },
+            document_height: 320.0,
             inline_scripts,
         };
         doc.relayout(viewport_width);
         doc
     }
 
+    /// Appends fetched external stylesheets and triggers a lightweight Taffy relayout.
+    pub fn apply_external_stylesheets(&mut self, css_texts: &[String], viewport_width: f32) {
+        for css in css_texts {
+            if !css.trim().is_empty() {
+                self.stylesheets.push(Stylesheet::parse(css));
+            }
+        }
+        self.relayout(viewport_width);
+    }
+
     pub fn relayout(&mut self, viewport_width: f32) {
-        let res = compute_layout(&self.arena, &self.stylesheets, viewport_width);
+        let dark = self.url.starts_with("terminos://");
+        let res = compute_layout_with_theme(&self.arena, &self.stylesheets, viewport_width, dark);
         self.layout_boxes = res.boxes;
         self.inspector_summaries = res.summaries;
         self.layout_tree_bytes = res.layout_tree_bytes;
+        self.page_background = res.page_background;
+        self.document_height = res.document_height;
+    }
+
+    /// Produces a clean structured snapshot of text, indexed links, inputs, and buttons
+    /// for CLI terminal viewing and `terminos` AI subagent consumption.
+    pub fn to_terminal_snapshot(&self) -> TerminalPageSnapshot {
+        let mut text_lines = Vec::new();
+        let mut links = Vec::new();
+        let mut inputs = Vec::new();
+        let mut buttons = Vec::new();
+
+        for b in &self.layout_boxes {
+            match &b.kind {
+                PaintKind::Text { text } => {
+                    let t = text.trim();
+                    if !t.is_empty() && text_lines.last().map(String::as_str) != Some(t) {
+                        text_lines.push(t.to_string());
+                    }
+                }
+                PaintKind::Link { text, href } => {
+                    let t = text.trim();
+                    if !t.is_empty() {
+                        let idx = links.len() + 1;
+                        links.push(TerminalLink {
+                            index: idx,
+                            text: t.to_string(),
+                            href: href.clone(),
+                        });
+                    }
+                }
+                PaintKind::Input {
+                    input_type,
+                    placeholder,
+                    value,
+                    ..
+                } => {
+                    inputs.push(TerminalInput {
+                        node_key: b.node_key.clone(),
+                        input_type: input_type.clone(),
+                        placeholder: placeholder.clone(),
+                        value: value.clone(),
+                    });
+                }
+                PaintKind::Button { label } => {
+                    let l = label.trim();
+                    if !l.is_empty() {
+                        buttons.push(l.to_string());
+                    }
+                }
+                PaintKind::Image { alt, .. } => {
+                    if !alt.trim().is_empty() {
+                        text_lines.push(format!("[img: {}]", alt.trim()));
+                    }
+                }
+                PaintKind::Container => {}
+            }
+        }
+
+        TerminalPageSnapshot {
+            url: self.url.clone(),
+            title: self.title.clone(),
+            text_lines,
+            links,
+            inputs,
+            buttons,
+        }
     }
 
     /// Inspects the arena DOM for `<form>` containing `<input type="password">` for vault autofill.
@@ -197,18 +325,25 @@ mod tests {
         <html>
           <head>
             <title>TerminOS Studio Login</title>
+            <link rel="stylesheet" href="/assets/app.css" />
             <style>
               main.auth-card { display: flex; flex-direction: column; width: 420px; padding: 20px; gap: 12px; background: #10131d; }
               .btn { background: #22d3ee; height: 36px; }
             </style>
           </head>
           <body>
+            <header>
+              <nav>
+                <a href="/features"><span>Features</span></a>
+                <a href="/pricing">Pricing</a>
+              </nav>
+            </header>
             <main class="auth-card" id="card">
               <h1>Sign in to TerminOS</h1>
               <form id="login" action="/auth">
                 <input id="email" type="email" placeholder="name@company.dev" />
                 <input id="password" type="password" placeholder="Password" />
-                <button class="btn">Sign In</button>
+                <button class="btn"><span>Sign In</span></button>
               </form>
             </main>
           </body>
@@ -217,10 +352,10 @@ mod tests {
 
         let mut doc = DomDocument::from_html_bytes("https://app.terminos.dev/login", html, 1024.0);
         assert_eq!(doc.title, "TerminOS Studio Login");
+        assert_eq!(doc.stylesheet_urls, vec!["/assets/app.css"]);
         assert!(doc.arena.query_selector("main.auth-card").is_some());
         assert!(doc.arena.get_element_by_id("login").is_some());
 
-        // Verify Taffy computed valid bounding boxes
         let card_summary = doc
             .inspector_summaries
             .iter()
@@ -229,6 +364,11 @@ mod tests {
         assert!((card_summary.bounds.width - 420.0).abs() < 1.0);
         assert!(card_summary.bounds.height > 100.0);
         assert_eq!(card_summary.display, "flex (column)");
+
+        // Nested <a><span>Features</span></a> detected as Link, button <span>Sign In</span> detected as Button
+        let snap = doc.to_terminal_snapshot();
+        assert!(snap.links.iter().any(|l| l.text == "Features" && l.href == "/features"));
+        assert!(snap.buttons.iter().any(|b| b == "Sign In"));
 
         // Verify login form detection and autofill injection
         let forms = doc.detect_login_forms();
@@ -250,7 +390,6 @@ mod tests {
         html.push_str("</div></body></html>");
 
         let doc = DomDocument::from_html_bytes("https://bench.local", html.as_bytes(), 1200.0);
-        // 500+ divs share a single interned "div", "card", "item" Spur!
         assert!(doc.arena.nodes.len() > 1000);
         assert!(doc.arena.interner.len() < 20);
         assert!(doc.memory_footprint().interner_bytes < 8192);

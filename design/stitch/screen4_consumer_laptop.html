@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>TerminOS Browser â€” GitHub Â· Software</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "on-error": "#690005",
+            "on-surface": "#e0e2f1",
+            "outline": "#859397",
+            "secondary": "#d2bbff",
+            "on-tertiary-fixed": "#00201d",
+            "on-primary-container": "#005763",
+            "surface-variant": "#313440",
+            "tertiary": "#73f1e4",
+            "inverse-primary": "#006877",
+            "surface-bright": "#363944",
+            "surface-container": "#1c1f2a",
+            "surface": "#10131d",
+            "error-container": "#93000a",
+            "tertiary-container": "#53d4c8",
+            "surface-container-high": "#262a35",
+            "surface-container-lowest": "#0a0e18",
+            "on-error-container": "#ffdad6",
+            "primary-container": "#22d3ee",
+            "surface-tint": "#2fd9f4",
+            "inverse-on-surface": "#2d303b",
+            "on-primary-fixed-variant": "#004e5a",
+            "tertiary-fixed-dim": "#5adace",
+            "on-primary": "#00363e",
+            "on-tertiary-fixed-variant": "#00504a",
+            "outline-variant": "#3c494c",
+            "error": "#ffb4ab",
+            "on-secondary-fixed-variant": "#5a00c6",
+            "inverse-surface": "#e0e2f1",
+            "secondary-fixed": "#eaddff",
+            "on-tertiary": "#003733",
+            "primary-fixed-dim": "#2fd9f4",
+            "on-surface-variant": "#bbc9cd",
+            "tertiary-fixed": "#79f7ea",
+            "on-background": "#e0e2f1",
+            "surface-container-highest": "#313440",
+            "on-secondary-fixed": "#25005a",
+            "secondary-container": "#6001d1",
+            "on-tertiary-container": "#005953",
+            "surface-dim": "#10131d",
+            "on-primary-fixed": "#001f25",
+            "primary-fixed": "#a2eeff",
+            "on-secondary": "#3f008e",
+            "secondary-fixed-dim": "#d2bbff",
+            "primary": "#8aebff",
+            "surface-container-low": "#181b26",
+            "on-secondary-container": "#c9aeff",
+            "background": "#10131d"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "space-xl": "1.5rem",
+            "space-sm": "0.5rem",
+            "margin": "1rem",
+            "space-xs": "0.25rem",
+            "space-md": "0.75rem",
+            "space-lg": "1rem",
+            "gutter": "0.75rem"
+          },
+          "fontFamily": {
+            "headline-md": [
+              "Inter"
+            ],
+            "body-lg": [
+              "Inter"
+            ],
+            "headline-sm": [
+              "Inter"
+            ],
+            "headline-lg": [
+              "Inter"
+            ],
+            "label-lg": [
+              "Inter"
+            ],
+            "body-sm": [
+              "Inter"
+            ],
+            "body-md": [
+              "Inter"
+            ],
+            "label-sm": [
+              "JetBrains Mono"
+            ],
+            "label-md": [
+              "JetBrains Mono"
+            ]
+          },
+          "fontSize": {
+            "headline-md": [
+              "20px",
+              {
+                "lineHeight": "28px",
+                "letterSpacing": "-0.015em",
+                "fontWeight": "600"
+              }
+            ],
+            "body-lg": [
+              "15px",
+              {
+                "lineHeight": "22px",
+                "fontWeight": "400"
+              }
+            ],
+            "headline-sm": [
+              "16px",
+              {
+                "lineHeight": "22px",
+                "letterSpacing": "-0.01em",
+                "fontWeight": "600"
+              }
+            ],
+            "headline-lg": [
+              "28px",
+              {
+                "lineHeight": "36px",
+                "letterSpacing": "-0.02em",
+                "fontWeight": "600"
+              }
+            ],
+            "label-lg": [
+              "13px",
+              {
+                "lineHeight": "18px",
+                "fontWeight": "500"
+              }
+            ],
+            "body-sm": [
+              "12px",
+              {
+                "lineHeight": "16px",
+                "fontWeight": "400"
+              }
+            ],
+            "body-md": [
+              "13px",
+              {
+                "lineHeight": "18px",
+                "fontWeight": "400"
+              }
+            ],
+            "label-sm": [
+              "11px",
+              {
+                "lineHeight": "14px",
+                "letterSpacing": "0.02em",
+                "fontWeight": "500"
+              }
+            ],
+            "label-md": [
+              "12px",
+              {
+                "lineHeight": "16px",
+                "fontWeight": "500"
+              }
+            ]
+          }
+        },
+      },
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+      user-select: none;
+    }
+    .omnibox-glow:focus-within {
+      box-shadow: 0 0 20px rgba(34, 211, 238, 0.12);
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body-md text-body-md antialiased min-h-screen flex flex-col overflow-x-hidden">
+<!-- TOP BROWSER CHROME: 68px total (30px Tab Strip + 38px Nav & Address Bar) -->
+<header class="w-full flex flex-col select-none shrink-0 z-50">
+<!-- Row 1: 30px Tab Strip -->
+<div class="h-[30px] w-full bg-surface-container-lowest flex items-center justify-between px-space-sm">
+<div class="flex items-center gap-space-xs h-full">
+<!-- Minimal TerminOS Cyan Orb Icon -->
+<button aria-label="TerminOS Menu" class="w-6 h-6 rounded-full flex items-center justify-center hover:bg-surface-variant transition-colors mr-space-xs active:scale-95">
+<span class="w-3 h-3 rounded-full bg-primary-container shadow-sm shadow-primary-container/50 inline-block"></span>
+</button>
+<!-- Active Tab Pill -->
+<button class="tab-item h-[24px] px-space-md rounded-xl bg-surface-container-low text-on-surface flex items-center gap-space-sm border border-outline-variant/50 transition-all active:scale-95" data-tab="github">
+<span class="material-symbols-outlined text-[14px] text-primary" data-icon="code">code</span>
+<span class="font-body-sm text-body-sm font-medium truncate max-w-[140px]">GitHub Â· Software</span>
+<span class="material-symbols-outlined text-[13px] text-on-surface-variant hover:text-on-surface ml-space-xs" data-icon="close">close</span>
+</button>
+<!-- Inactive Tab 1 -->
+<button class="tab-item h-[24px] px-space-md rounded-xl bg-transparent hover:bg-surface-container-low/60 text-on-surface-variant hover:text-on-surface flex items-center gap-space-sm transition-all active:scale-95" data-tab="home">
+<span class="material-symbols-outlined text-[14px]" data-icon="bolt">bolt</span>
+<span class="font-body-sm text-body-sm truncate max-w-[120px]">TerminOS Home</span>
+</button>
+<!-- Inactive Tab 2 -->
+<button class="tab-item h-[24px] px-space-md rounded-xl bg-transparent hover:bg-surface-container-low/60 text-on-surface-variant hover:text-on-surface flex items-center gap-space-sm transition-all active:scale-95" data-tab="nextjs">
+<span class="material-symbols-outlined text-[14px]" data-icon="layers">layers</span>
+<span class="font-body-sm text-body-sm truncate max-w-[100px]">Next.js</span>
+</button>
+<!-- New Tab "+" Button -->
+<button aria-label="New Tab" class="w-6 h-6 rounded-full flex items-center justify-center text-on-surface-variant hover:bg-surface-variant hover:text-on-surface transition-all active:scale-95 ml-space-xs">
+<span class="material-symbols-outlined text-[16px]" data-icon="add">add</span>
+</button>
+</div>
+<!-- Right-Aligned Window Controls -->
+<div class="flex items-center gap-space-xs">
+<button aria-label="Minimize" class="w-7 h-6 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-variant hover:text-on-surface transition-all active:scale-95">
+<span class="material-symbols-outlined text-[15px]" data-icon="minimize">minimize</span>
+</button>
+<button aria-label="Maximize" class="w-7 h-6 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-variant hover:text-on-surface transition-all active:scale-95">
+<span class="material-symbols-outlined text-[14px]" data-icon="crop_square">crop_square</span>
+</button>
+<button aria-label="Close" class="w-7 h-6 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-error-container hover:text-on-error-container transition-all active:scale-95">
+<span class="material-symbols-outlined text-[15px]" data-icon="close">close</span>
+</button>
+</div>
+</div>
+<!-- Row 2: 38px Nav & Address Bar -->
+<div class="h-[38px] w-full bg-surface-container-low border-b border-outline-variant flex items-center justify-between px-space-md gap-space-md">
+<!-- Left: Generous Circular Back, Forward, Reload -->
+<div class="flex items-center gap-space-xs shrink-0">
+<button aria-label="Back" class="w-7 h-7 rounded-full flex items-center justify-center text-on-surface-variant hover:bg-surface-variant hover:text-on-surface transition-all active:scale-95">
+<span class="material-symbols-outlined text-[17px]" data-icon="arrow_back">arrow_back</span>
+</button>
+<button aria-label="Forward" class="w-7 h-7 rounded-full flex items-center justify-center text-on-surface-variant/50 hover:bg-surface-variant hover:text-on-surface transition-all active:scale-95">
+<span class="material-symbols-outlined text-[17px]" data-icon="arrow_forward">arrow_forward</span>
+</button>
+<button aria-label="Reload" class="w-7 h-7 rounded-full flex items-center justify-center text-on-surface-variant hover:bg-surface-variant hover:text-on-surface transition-all active:scale-95">
+<span class="material-symbols-outlined text-[17px]" data-icon="refresh">refresh</span>
+</button>
+</div>
+<!-- Center: Wide Frosted Pill Address Bar -->
+<div class="flex-1 max-w-2xl mx-auto">
+<div class="omnibox-glow h-[26px] w-full rounded-full bg-surface-container-lowest/90 backdrop-blur-md border border-outline-variant focus-within:border-primary-container flex items-center justify-between px-space-md transition-all">
+<div class="flex items-center gap-space-sm flex-1 min-w-0">
+<span class="material-symbols-outlined text-[14px] text-on-surface-variant shrink-0" data-icon="lock">lock</span>
+<input aria-label="Address bar" class="w-full bg-transparent border-none p-0 text-on-surface font-body-md text-body-md focus:ring-0 focus:outline-none truncate" id="omnibox-input" type="text" value="github.com"/>
+</div>
+<div class="flex items-center gap-space-sm shrink-0 ml-space-sm">
+<button aria-label="AdBlock Active" class="flex items-center justify-center text-tertiary hover:opacity-80 transition-opacity" title="AdBlock Active">
+<span class="material-symbols-outlined text-[15px]" data-icon="shield" style="font-variation-settings: 'FILL' 1;">shield</span>
+</button>
+<button aria-label="Bookmark" class="flex items-center justify-center text-on-surface-variant hover:text-primary transition-colors" title="Bookmark this page">
+<span class="material-symbols-outlined text-[15px]" data-icon="star">star</span>
+</button>
+</div>
+</div>
+</div>
+<!-- Right: Clean Icon Cluster -->
+<div class="flex items-center gap-space-xs shrink-0">
+<button aria-label="Ask AI" class="w-7 h-7 rounded-full flex items-center justify-center text-primary hover:bg-surface-variant transition-all active:scale-95" title="Ask AI">
+<span class="material-symbols-outlined text-[17px]" data-icon="auto_awesome">auto_awesome</span>
+</button>
+<button aria-label="Biometric Vault" class="w-7 h-7 rounded-full flex items-center justify-center text-on-surface-variant hover:bg-surface-variant hover:text-on-surface transition-all active:scale-95" title="Biometric Vault">
+<span class="material-symbols-outlined text-[17px]" data-icon="key">key</span>
+</button>
+<button aria-label="Extensions" class="w-7 h-7 rounded-full flex items-center justify-center text-on-surface-variant hover:bg-surface-variant hover:text-on-surface transition-all active:scale-95" title="Extensions">
+<span class="material-symbols-outlined text-[17px]" data-icon="extension">extension</span>
+</button>
+<button aria-label="More" class="w-7 h-7 rounded-full flex items-center justify-center text-on-surface-variant hover:bg-surface-variant hover:text-on-surface transition-all active:scale-95" title="More &amp; DevTools">
+<span class="material-symbols-outlined text-[17px]" data-icon="more_vert">more_vert</span>
+</button>
+</div>
+</div>
+</header>
+<!-- MAIN VIEWPORT: 100% Full-Width Edge-to-Edge Light-Mode Consumer Web Page -->
+<main class="flex-1 w-full bg-inverse-surface text-inverse-on-surface flex flex-col">
+<!-- Light-Mode GitHub-Style Header -->
+<nav class="w-full border-b border-outline/20 bg-inverse-surface/95 backdrop-blur-sm">
+<div class="max-w-7xl mx-auto px-space-xl h-16 flex items-center justify-between gap-space-lg">
+<!-- Left: Mark + Nav Links -->
+<div class="flex items-center gap-space-xl">
+<a class="flex items-center gap-space-sm text-on-primary-fixed hover:opacity-80 transition-opacity" href="#">
+<span class="material-symbols-outlined text-[28px]" data-icon="terminal" style="font-variation-settings: 'FILL' 1;">terminal</span>
+<span class="font-headline-sm text-headline-sm font-bold tracking-tight">GitHub</span>
+</a>
+<div class="hidden md:flex items-center gap-space-lg">
+<a class="font-label-lg text-label-lg text-inverse-on-surface hover:text-on-primary-fixed transition-colors" href="#">Products</a>
+<a class="font-label-lg text-label-lg text-inverse-on-surface hover:text-on-primary-fixed transition-colors" href="#">Developers</a>
+<a class="font-label-lg text-label-lg text-inverse-on-surface hover:text-on-primary-fixed transition-colors" href="#">Pricing</a>
+</div>
+</div>
+<!-- Right: Search + Sign in / Sign up -->
+<div class="flex items-center gap-space-md">
+<div class="hidden sm:flex items-center bg-surface-container-highest/10 border border-outline/30 rounded-lg px-space-md h-9 w-64 focus-within:border-inverse-primary transition-colors">
+<span class="material-symbols-outlined text-[16px] text-inverse-on-surface/70 mr-space-sm" data-icon="search">search</span>
+<input class="w-full bg-transparent border-none p-0 text-on-primary-fixed placeholder-inverse-on-surface/60 font-body-md text-body-md focus:ring-0 focus:outline-none" placeholder="Search or jump to..." type="text"/>
+<span class="font-label-sm text-label-sm text-inverse-on-surface/60 border border-outline/30 rounded px-1.5 py-0.5 ml-space-xs">/</span>
+</div>
+<a class="font-label-lg text-label-lg text-on-primary-fixed hover:opacity-75 px-space-sm py-1.5 transition-opacity" href="#">Sign in</a>
+<a class="font-label-lg text-label-lg text-on-primary-fixed border border-inverse-on-surface/30 hover:border-on-primary-fixed rounded-lg px-space-md py-1.5 transition-all" href="#">Sign up</a>
+</div>
+</div>
+</nav>
+<!-- Spacious Hero Section -->
+<section class="flex-1 flex items-center justify-center px-space-xl py-16 md:py-24">
+<div class="max-w-4xl mx-auto text-center flex flex-col items-center">
+<!-- Subtle Pill Badge -->
+<div class="inline-flex items-center gap-space-sm px-space-md py-1 rounded-full bg-primary-fixed/60 border border-inverse-primary/20 text-on-primary-fixed mb-space-xl">
+<span class="material-symbols-outlined text-[15px] text-inverse-primary" data-icon="auto_awesome">auto_awesome</span>
+<span class="font-label-lg text-label-lg">Copilot Workspace is now generally available</span>
+</div>
+<!-- Hero Headline -->
+<h1 class="font-headline-lg text-headline-lg md:text-[48px] md:leading-[56px] md:tracking-[-0.03em] font-bold text-on-primary-fixed max-w-3xl mb-space-lg">
+          Build and ship software on a single, collaborative platform
+        </h1>
+<!-- Supporting Subheadline -->
+<p class="font-body-lg text-body-lg md:text-[18px] md:leading-[28px] text-inverse-on-surface/80 max-w-2xl mb-10">
+          Join the worldâ€™s most widely adopted AI-powered developer platform. Write code, review pull requests, and automate CI/CD pipelines from anywhere.
+        </p>
+<!-- Email Signup Form -->
+<form class="w-full max-w-lg flex flex-col sm:flex-row items-stretch sm:items-center gap-space-sm mb-space-xl" id="signup-form">
+<input class="flex-1 h-12 px-space-lg rounded-lg bg-surface-container-highest/5 border border-outline/40 text-on-primary-fixed placeholder-inverse-on-surface/60 font-body-lg text-body-lg focus:border-inverse-primary focus:ring-2 focus:ring-inverse-primary/20 focus:outline-none transition-all" placeholder="Enter your email" required="" type="email"/>
+<button class="h-12 px-space-xl rounded-lg bg-on-primary-fixed text-inverse-surface font-label-lg text-label-lg font-semibold hover:opacity-90 transition-all active:scale-95 shrink-0" type="submit">
+            Sign up for GitHub
+          </button>
+</form>
+<!-- Subtle Trust Row -->
+<div class="flex flex-wrap items-center justify-center gap-space-xl text-inverse-on-surface/60 pt-space-md">
+<div class="flex items-center gap-space-xs">
+<span class="material-symbols-outlined text-[16px]" data-icon="verified_user">verified_user</span>
+<span class="font-body-sm text-body-sm">SOC 2 Type II Certified</span>
+</div>
+<div class="flex items-center gap-space-xs">
+<span class="material-symbols-outlined text-[16px]" data-icon="public">public</span>
+<span class="font-body-sm text-body-sm">100M+ Developers Worldwide</span>
+</div>
+<div class="flex items-center gap-space-xs">
+<span class="material-symbols-outlined text-[16px]" data-icon="speed">speed</span>
+<span class="font-body-sm text-body-sm">99.99% Uptime SLA</span>
+</div>
+</div>
+</div>
+</section>
+</main>
+<script>
+    // Subtle tab switching micro-interaction
+    const tabs = document.querySelectorAll('.tab-item');
+    const omnibox = document.getElementById('omnibox-input');
+    const urls = {
+      github: 'github.com',
+      home: 'terminos://newtab',
+      nextjs: 'nextjs.org/docs'
+    };
+
+    tabs.forEach(tab => {
+      tab.addEventListener('click', () => {
+        tabs.forEach(t => {
+          t.classList.remove('bg-surface-container-low', 'text-on-surface', 'border', 'border-outline-variant/50');
+          t.classList.add('bg-transparent', 'text-on-surface-variant');
+        });
+        tab.classList.remove('bg-transparent', 'text-on-surface-variant');
+        tab.classList.add('bg-surface-container-low', 'text-on-surface', 'border', 'border-outline-variant/50');
+        const key = tab.getAttribute('data-tab');
+        if (urls[key]) omnibox.value = urls[key];
+      });
+    });
+
+    // Prevent form reload on demo submit
+    document.getElementById('signup-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const btn = e.target.querySelector('button');
+      const original = btn.textContent;
+      btn.textContent = 'Check your inbox';
+      setTimeout(() => { btn.textContent = original; }, 2500);
+    });
+  </script>
+</body></html>
